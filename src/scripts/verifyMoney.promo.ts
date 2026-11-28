@@ -13,7 +13,9 @@
 import { randomUUID } from "crypto";
 import { AppointmentSource, AppointmentStatus, LedgerAccount, Prisma, UserRole } from "@prisma/client";
 import { AppointmentDeposit } from "../app/modules/Appointment/appointment.deposit";
-import { PROMO_PLATFORM_DESCRIPTION, PROMO_SALON_DESCRIPTION } from "../app/modules/Settlement/settlement.service";
+import { PROMO_PLATFORM_DESCRIPTION, PROMO_SALON_DESCRIPTION, SettlementService } from "../app/modules/Settlement/settlement.service";
+import { getOwnerBuckets } from "../app/modules/Settlement/settlement.buckets";
+import { getSetting } from "../app/utils/settings";
 
 type Db = Pick<Prisma.TransactionClient, "$queryRaw">;
 type Check = (name: string, ok: boolean, detail?: string) => void;
@@ -96,6 +98,24 @@ export const runPromo = async (tx: Prisma.TransactionClient, check: Check) => {
     `${promo.map((l) => l.amountMinor).join(",")} / ${paid.map((l) => l.amountMinor).join(",")}`,
   );
   check("promo: its journal sums to 0", lines.reduce((s, l) => s + l.amountMinor, 0) === 0, `${lines.length} line(s)`);
+  // The owner's money and the payout batch read SALON_PAYABLE, so the promo leg is in both.
+  const payable = lines.filter((l) => l.account === LedgerAccount.SALON_PAYABLE).reduce((s, l) => s + l.amountMinor, 0);
+  const buckets = await getOwnerBuckets(owner.id, { db: tx });
+  check(
+    "promo: owner buckets carry the promo leg (pending + available = SALON_PAYABLE)",
+    buckets.pendingMinor + buckets.availableMinor === payable && paid.length === 1,
+    `${buckets.pendingMinor + buckets.availableMinor} vs ${payable} (incl. +${paid[0]?.amountMinor ?? 0})`,
+  );
+  const holdDays = await getSetting("payouts.holdDays");
+  const old = new Date(Date.now() - (holdDays + 1) * 24 * 60 * 60 * 1000);
+  await tx.ledgerEntry.updateMany({ where: { appointmentId: appointment.id }, data: { createdAt: old } });
+  const preview = await SettlementService.previewPayoutBatch({ ownerId: owner.id, db: tx });
+  const row = [...preview.rows, ...preview.skipped].find((r) => r.ownerId === owner.id);
+  check(
+    "promo: payout preview nets the promo leg in (past the hold)",
+    row?.netMinor === payable,
+    row ? `${row.netMinor} vs ${payable}` : "owner not in the preview",
+  );
   const after = await promoLedgerProblems(tx);
   check("promo: the queries see the new journal as clean", JSON.stringify(after) === JSON.stringify(before), show(after));
 

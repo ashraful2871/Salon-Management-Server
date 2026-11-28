@@ -37,7 +37,20 @@ import { ensureCode, findReferrerByCode } from "../app/modules/Referral/referral
 import { hmac, type SignupSignals } from "../app/modules/Referral/referral.risk";
 import { rewardDiscountMinor } from "../app/modules/Referral/referral.math";
 import { reserveTx } from "../app/modules/Referral/referral.rewards";
-import { approveReferral, rejectReferral } from "../app/modules/Referral/referral.admin";
+import {
+  adminResetCode,
+  approveReferral,
+  blockUser,
+  exportCsv,
+  grantReward,
+  overview as referralOverview,
+  rejectReferral,
+  revokeReward,
+  unblockUser,
+} from "../app/modules/Referral/referral.admin";
+import { permissionsFor } from "../app/modules/Admin/admin.permissions";
+import { ingestEvents } from "../app/modules/Analytics/analytics.intake";
+import { getSetting } from "../app/utils/settings";
 import { runReferralExpire, runReferralReconcile, runReferralReminders } from "../app/modules/Referral/referral.jobs";
 import { AppointmentService } from "../app/modules/Appointment/appointment.service";
 import { AppointmentCheckout } from "../app/modules/Appointment/appointment.checkout";
@@ -58,7 +71,7 @@ import { availableFor } from "../app/modules/HomeService/home.availability";
 import { homeCommissionMinor } from "../app/modules/HomeService/home.money";
 import { currentPolicy, policySnapshotOf } from "../app/modules/HomeService/home.policy";
 import { WalletService } from "../app/modules/Wallet/wallet.service";
-import { addDays, dhakaDay } from "../app/modules/Analytics/analytics.days";
+import { addDays, dayStart, dhakaDay, utcTs } from "../app/modules/Analytics/analytics.days";
 import { systemAuditCtx } from "../app/utils/audit";
 import {
   DAY,
@@ -811,6 +824,7 @@ export const runFlows = async (check: Check, w: World, runStart: Date): Promise<
         ["system cancel", { kind: "SYSTEM_CANCEL" }, HomeBookingStatus.CONFIRMED, RewardStatus.AVAILABLE],
         ["safety abort", { kind: "SAFETY_ABORT" }, HomeBookingStatus.ARRIVED, RewardStatus.AVAILABLE],
       ];
+      const refunds: Array<{ label: string; refund: number; fee: number }> = [];
       await rolledBack("home ends", async (tx) => {
         await WalletService.mutate(
           { userId: hc.id, type: WalletTxType.ADJUSTMENT, amount: 2_000_000, description: "verify:referral", idempotencyKey: `ref-verify-ends:${TAG}` },
@@ -873,7 +887,24 @@ export const runFlows = async (check: Check, w: World, runStart: Date): Promise<
           }
           const got = await tx.referralReward.findUniqueOrThrow({ where: { id: r.id } });
           check(`home end · ${label} → ${want}`, end === "ok" && got.status === want, `${end}; ${got.status}`);
+          const hb = await tx.homeBooking.findUniqueOrThrow({ where: { id: b.id }, select: { refundedMinor: true, feeMinor: true } });
+          refunds.push({ label, refund: hb.refundedMinor ?? 0, fee: hb.feeMinor ?? 0 });
         }
+        // The advance paid is the discounted one (৳617.50, not ৳650), so that is what a refund gives back.
+        const always = ["salon cancel", "expert no-show", "admin cancel (salon at fault)", "admin cancel", "system cancel", "safety abort"];
+        const full = refunds.filter((r) => always.includes(r.label));
+        check(
+          "home end · every 100% end refunds the discounted advance paid (৳617.50)",
+          full.length === always.length && full.every((r) => r.refund === 61750 && r.fee === 0),
+          full.map((r) => `${r.label} ${r.refund}`).join(", "),
+        );
+        const cc = refunds.find((r) => r.label === "customer cancel");
+        const policy = await getSetting("homeService.customerCancelPolicy");
+        check(
+          `home end · customer cancel 9 days out (${policy}) → refund + fee = the advance paid${policy === "FREE" ? ", all refunded" : ""}`,
+          !!cc && cc.refund + cc.fee === 61750 && (policy !== "FREE" || cc.refund === 61750),
+          cc ? `refund ${cc.refund}, fee ${cc.fee}` : "not run",
+        );
       });
     });
 
@@ -1104,7 +1135,9 @@ export const runFlows = async (check: Check, w: World, runStart: Date): Promise<
       const k2 = await joinedReferee("kill-reserved", R5);
       const k3 = await joinedReferee("kill-quote", R5);
       const reserved = await book(k2.id, (await slot(w, nextDay())).id);
-      await setSettings({ "referral.redemptionsEnabled": false });
+      const percentBefore = await getSetting("referral.refereePercent");
+      // Snapshots: a percent change after issue and after booking moves neither the reward nor the booking.
+      await setSettings({ "referral.redemptionsEnabled": false, "referral.refereePercent": 20 });
       try {
         const qOff = await quoteSalon(k3.id, (await slot(w, nextDay())).id);
         check("kill: redemptions off → quote shows no reward", qOff.ok && qOff.value.promo === null && qOff.value.rewardOptions.length === 0, qOff.ok ? `${qOff.value.rewardOptions.length} option(s)` : said(qOff));
@@ -1119,8 +1152,17 @@ export const runFlows = async (check: Check, w: World, runStart: Date): Promise<
           `${said(fin)}; ${k2r?.status}, promo lines ${sum(promoLines)}`,
         );
         if (fin.ok && reserved.ok) completedSalon.push(reserved.value.id);
+        const appt = reserved.ok
+          ? await prisma.appointment.findUnique({ where: { id: reserved.value.id }, select: { promoDiscountMinor: true } })
+          : null;
+        const k3r = await reward(k3.welcomeId);
+        check(
+          `snapshot: refereePercent ${percentBefore} → 20 after booking → the booking settles its ৳100, an issued welcome keeps 500 bps`,
+          appt?.promoDiscountMinor === 10000 && sum(promoLines) === -10000 && k3r?.percentBps === 500,
+          `booking ${appt?.promoDiscountMinor}, lines ${sum(promoLines)}, welcome ${k3r?.percentBps} bps`,
+        );
       } finally {
-        await setSettings({ "referral.redemptionsEnabled": true });
+        await setSettings({ "referral.redemptionsEnabled": true, "referral.refereePercent": percentBefore });
       }
     });
 
@@ -1189,6 +1231,114 @@ export const runFlows = async (check: Check, w: World, runStart: Date): Promise<
         earnings.netRevenueMinor === earnings.platformRevenueMinor - earnings.promoCostMinor,
         `${earnings.netRevenueMinor}`,
       );
+    });
+
+    // =======================================================================
+    await section("11. Back office + reporting (Phase 13 QA)", async () => {
+      // Every admin write leaves exactly one audit row (approve / reject ran in section 8).
+      const ctx = w.adminCtx;
+      const Ra = await referrer("qa-admin");
+      const g = await attempt(() =>
+        grantReward(ctx, { userId: Ra.id, percent: 5, maxDiscountMinor: 10000, validDays: 30, scope: "ALL", reason: "verify:referral QA grant" }),
+      );
+      const rv = g.ok ? await attempt(() => revokeReward(ctx, g.value.id, "verify:referral QA revoke")) : g;
+      const rs = await attempt(() => adminResetCode(ctx, Ra.id, "verify:referral QA reset"));
+      const bl = await attempt(() => blockUser(ctx, Ra.id, "verify:referral QA block"));
+      const ub = await attempt(() => unblockUser(ctx, Ra.id, "verify:referral QA unblock"));
+      check("audit: grant / revoke / code reset / block / unblock ran", g.ok && rv.ok && rs.ok && bl.ok && ub.ok, [g, rv, rs, bl, ub].map(said).join(" | "));
+      const actions = [
+        "referral.approve",
+        "referral.reject",
+        "referral.reward_grant",
+        "referral.reward_revoke",
+        "referral.code_reset",
+        "referral.block",
+        "referral.unblock",
+      ];
+      const audited = await prisma.auditLog.groupBy({
+        by: ["action"],
+        where: { action: { in: actions }, actorUserId: w.admin.id, createdAt: { gte: runStart } },
+        _count: { _all: true },
+      });
+      const per = new Map(audited.map((r) => [r.action, r._count._all]));
+      check(
+        "audit: exactly one row per admin write (7 referral actions)",
+        actions.every((a) => per.get(a) === 1),
+        actions.map((a) => `${a.slice("referral.".length)} ${per.get(a) ?? 0}`).join(", "),
+      );
+
+      // CSV: ANALYST holds referrals.view + analytics.export but not users.view_pii.
+      const csvAs = async (role: "ANALYST" | "SUPER_ADMIN") => {
+        let out = "";
+        const res = {
+          status: () => res,
+          setHeader: () => res,
+          write: (s: string) => ((out += s), true),
+          end: () => res,
+        };
+        const req = {
+          query: { type: "referrals", includeTest: "true" },
+          admin: { userId: w.admin.id, accountRole: "ADMIN", adminRole: role, permissions: permissionsFor("ADMIN", role) },
+          auditCtx: ctx,
+        };
+        await exportCsv(req as never, res as never);
+        return out.toLowerCase();
+      };
+      const masked = await csvAs("ANALYST");
+      const clear = await csvAs("SUPER_ADMIN");
+      const probe = R1.email.toLowerCase();
+      check(
+        "csv: referrals export masks emails without users.view_pii (ANALYST), shows them with it",
+        !permissionsFor("ADMIN", "ANALYST").includes("users.view_pii") && !masked.includes(probe) && clear.includes(probe),
+        `${masked.split("\r\n").length - 2} row(s); masked has it: ${masked.includes(probe)}, clear has it: ${clear.includes(probe)}`,
+      );
+
+      // Analytics: the cost tile, the earnings figure and the ledger agree (today, Dhaka).
+      const today = dhakaDay();
+      const from = dayStart(today);
+      const to = dayStart(addDays(today, 1));
+      const ov = await referralOverview({ from: today, to: today, includeTest: "true" });
+      const earn = await getPlatformEarnings({ from, to, includeTest: true });
+      const [row] = await prisma.$queryRaw<Array<{ v: bigint | null }>>`
+        SELECT -SUM("amountMinor") AS v FROM ledger_entries
+        WHERE account = 'PLATFORM_PROMO' AND "createdAt" >= ${utcTs(from)} AND "createdAt" < ${utcTs(to)}`;
+      const ledgerCost = Number(row?.v ?? 0);
+      check(
+        "analytics: overview cost = getPlatformEarnings.promoCostMinor = SQL sum of PLATFORM_PROMO (today)",
+        ledgerCost > 0 && ov.kpis.discountCostMinor === earn.promoCostMinor && earn.promoCostMinor === ledgerCost,
+        `${ov.kpis.discountCostMinor} / ${earn.promoCostMinor} / ${ledgerCost}`,
+      );
+
+      // Tracking: the three referral events reach event_daily; DNT/GPC and bots are dropped.
+      const evs: Array<[string, string]> = [
+        ["referral_landing_view", "state:valid"],
+        ["referral_share", "channel:copy_link"],
+        ["referral_code_entered", "result:valid"],
+      ];
+      const counts = async () => {
+        const rows = await prisma.$queryRaw<Array<{ event: string; dimension: string; count: number | bigint }>>`
+          SELECT event, dimension, count FROM event_daily
+          WHERE day = ${today}::date AND event IN (${Prisma.join(evs.map(([e]) => e))})`;
+        return new Map(rows.map((r) => [`${r.event} ${r.dimension}`, Number(r.count)]));
+      };
+      const body = { events: evs.map(([name, dim]) => ({ name, dim })) };
+      const ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
+      const before = await counts();
+      const dnt = await ingestEvents({ body, ip: "203.0.113.13", userAgent: ua, optedOut: true });
+      const bot = await ingestEvents({ body, ip: "203.0.113.13", userAgent: "Mozilla/5.0 (compatible; Googlebot/2.1)", optedOut: false });
+      const real = await ingestEvents({ body, ip: "203.0.113.13", userAgent: ua, optedOut: false });
+      const after = await counts();
+      const key = ([e, d]: [string, string]) => `${e} ${d}`;
+      check(
+        "tracking: the 3 referral events land in event_daily (+1 each), DNT/GPC and bots dropped",
+        dnt.skipped && bot.skipped && real.accepted === 3 && evs.every((e) => (after.get(key(e)) ?? 0) === (before.get(key(e)) ?? 0) + 1),
+        evs.map((e) => `${e[0]} ${before.get(key(e)) ?? 0}→${after.get(key(e)) ?? 0}`).join(", "),
+      );
+      // Put the counters back, so the test database reads as before.
+      for (const [e, d] of evs) {
+        await prisma.$executeRaw`UPDATE event_daily SET count = count - 1 WHERE day = ${today}::date AND event = ${e} AND dimension = ${d}`;
+      }
+      await prisma.$executeRaw`DELETE FROM event_daily WHERE day = ${today}::date AND count <= 0 AND event IN (${Prisma.join(evs.map(([e]) => e))})`;
     });
   } finally {
     console.log = realLog;
