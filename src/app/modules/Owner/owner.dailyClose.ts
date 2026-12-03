@@ -291,7 +291,6 @@ const submit = catchAsync(async (req: Request, res: Response) => {
             getSimpleNoticeTemplate({
               name,
               heading: title,
-              badge: { text: word === "short" ? "Till short" : "Till over", tone: "warning" },
               preheader: text,
               paragraphs: [
                 escapeHtml(text),

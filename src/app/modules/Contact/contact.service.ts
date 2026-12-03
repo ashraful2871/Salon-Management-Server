@@ -1,8 +1,7 @@
 import config from "../../../config";
 import prisma from "../../shared/prisma";
 import { sendEmail } from "../../utils/emailSender";
-import { button, detailsTable, emailLayout, escapeMultiline, paragraph, quote } from "../../utils/email/layout";
-import { escapeHtml } from "../../utils/emailTemplates";
+import { getContactInboxTemplate } from "../../utils/emailTemplates";
 import { ContactMessage } from "./contact.validation";
 
 /** A booking code quoted anywhere in the message, e.g. "TKN-EYCES". */
@@ -12,7 +11,7 @@ const BOOKING_TOKEN = /\bTKN-[A-Z0-9]{4,8}\b/i;
  * Stores a message from the public contact form as a support ticket (its first
  * message is the visitor's text), then forwards it to CONTACT_INBOX when that
  * is set. The ticket is the record: an unset inbox or a failed email still
- * answers success. Every value the visitor typed goes through escapeHtml.
+ * answers success. The template escapes every value the visitor typed.
  */
 const sendContactMessage = async (body: ContactMessage, ip: string) => {
   const name = body.name.trim();
@@ -53,26 +52,15 @@ const sendContactMessage = async (body: ContactMessage, ip: string) => {
     timeStyle: "short",
   });
 
-  const html = emailLayout({
-    heading: "New contact form message",
-    badge: { text: `Ticket #${ticket.number}`, tone: "info" },
-    preheader: `${name}: ${message.replace(/\s+/g, " ").slice(0, 120)}`,
-    body: `${detailsTable(
-      [
-        ["Name", escapeHtml(name)],
-        ["Email", escapeHtml(email)],
-        ["Subject", escapeHtml(subject || "—")],
-        ["Sent", `${escapeHtml(sentAt)} (Asia/Dhaka)`],
-        ["IP", escapeHtml(ip), { mono: true }],
-      ],
-      { title: "From" },
-    )}
-      ${quote(escapeMultiline(message))}
-      ${button(`${config.frontend_url}/dashboard/admin/support`, "Open in the back office")}
-      ${paragraph(`Answer from the back office (Support &rarr; #${ticket.number}) so the reply is tracked.`, {
-        muted: true,
-        small: true,
-      })}`,
+  const html = getContactInboxTemplate({
+    ticketNumber: ticket.number,
+    name,
+    email,
+    subject,
+    message,
+    sentAt,
+    ip,
+    supportUrl: `${config.frontend_url}/dashboard/admin/support`,
   });
 
   const emailSubject = `[#${ticket.number}] Contact: ${subject || "New message"} (from ${name})`.replace(

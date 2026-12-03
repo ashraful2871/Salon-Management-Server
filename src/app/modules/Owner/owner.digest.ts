@@ -2,7 +2,7 @@ import { AppointmentStatus } from "@prisma/client";
 import config from "../../../config";
 import prisma from "../../shared/prisma";
 import { sendEmail } from "../../utils/emailSender";
-import { button, dataTable, emailLayout, greeting, paragraph } from "../../utils/email/layout";
+import { getOwnerDigestTemplate } from "../../utils/emailTemplates";
 import { addDays, dateOnly, dayStart, dhakaDay } from "../Analytics/analytics.days";
 
 /**
@@ -18,31 +18,7 @@ const WALK_IN = "@walk-in.invalid";
 
 const dhakaHour = (at = new Date()) => new Date(at.getTime() + 6 * HOUR).getUTCHours();
 
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
-
 type BranchLine = { name: string; booked: number; cancelled: number; today: number };
-
-const digestHtml = (ownerName: string, day: string, lines: BranchLine[]) => {
-  const total = (pick: (l: BranchLine) => number) => lines.reduce((n, l) => n + pick(l), 0);
-  return emailLayout({
-    heading: "Your daily booking digest",
-    badge: { text: `Bookings · ${day}`, tone: "brand" },
-    preheader: `${total((l) => l.booked)} new, ${total((l) => l.cancelled)} cancelled on ${day}; ${total((l) => l.today)} on today.`,
-    body: `${greeting(ownerName)}
-      ${paragraph(`Online bookings made on <strong>${esc(day)}</strong>, per branch:`)}
-      ${dataTable(
-        [
-          { label: "Branch" },
-          { label: "New", align: "right" },
-          { label: "Cancelled", align: "right" },
-          { label: "On today", align: "right" },
-        ],
-        lines.map((l) => [esc(l.name), String(l.booked), String(l.cancelled), `<strong>${l.today}</strong>`]),
-      )}
-      ${button(`${config.frontend_url}/dashboard/calendar`, "Open today's calendar")}`,
-    footerNote: "You get this because booking emails are set to a daily digest. Change it in Settings &rarr; Notifications.",
-  });
-};
 
 /**
  * Job `owner.digest`, hourly: from 08:00 Dhaka, once per day, yesterday's
@@ -105,7 +81,12 @@ export const runOwnerDigest = async (now = new Date()) => {
     const result = await sendEmail(
       owner.email,
       `${total} new booking${total === 1 ? "" : "s"} yesterday`,
-      digestHtml(owner.name || "there", yesterday, lines),
+      getOwnerDigestTemplate({
+        ownerName: owner.name || "there",
+        day: yesterday,
+        lines,
+        calendarUrl: `${config.frontend_url}/dashboard/calendar`,
+      }),
     );
     if (result.ok) sent += 1;
   }

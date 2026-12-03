@@ -65,6 +65,10 @@ interface Config {
     contactInbox: string;
     /** Absolute URL of the logo every email shows in its header. */
     logoUrl: string;
+    /** The white logo shown instead by mail apps in dark mode. */
+    logoDarkUrl: string;
+    /** The company address in every email's footer. */
+    postalAddress: string;
     resendApiKey: string;
     smtp: {
       host: string;
@@ -138,6 +142,7 @@ const env = (name: string): string => {
 };
 
 const frontendUrl = env("FRONTEND_URL") || "http://localhost:3000";
+const emailLogoUrl = env("EMAIL_LOGO_URL") || `${frontendUrl.replace(/\/+$/, "")}/email/stylio-logo.png`;
 const apiUrl = env("API_URL") || "http://localhost:5000";
 
 /**
@@ -232,9 +237,14 @@ const config = {
     // an absolute public URL: by default the frontend serves it from
     // public/email/stylio-logo.png. Set EMAIL_LOGO_URL to use a CDN copy, or
     // while FRONTEND_URL is localhost (the inbox cannot reach that).
-    logoUrl:
-      env("EMAIL_LOGO_URL") ||
-      `${frontendUrl.replace(/\/+$/, "")}/email/stylio-logo.png`,
+    logoUrl: emailLogoUrl,
+    // Mail apps in dark mode (Apple Mail, Outlook) swap to the white logo,
+    // public/email/stylio-logo-dark.png: the same address with "-dark" added.
+    logoDarkUrl:
+      env("EMAIL_LOGO_DARK_URL") ||
+      emailLogoUrl.replace(/(\.[a-z0-9]+)?(\?[^#]*)?(#.*)?$/i, (_m, ext = "", query = "", hash = "") => `-dark${ext}${query}${hash}`),
+    // Large senders print where the company is in every email's footer.
+    postalAddress: env("EMAIL_POSTAL_ADDRESS") || "Dhaka, Bangladesh",
     resendApiKey: env("RESEND_API_KEY"),
     smtp: {
       host: env("SMTP_HOST"),

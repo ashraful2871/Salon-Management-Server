@@ -34,7 +34,6 @@ const main = async () => {
     `${SITE_NAME} - email delivery test`,
     emailLayout({
       heading: "Email delivery is working",
-      badge: { text: "Test", tone: "success" },
       preheader: `Sent by npm run test:email via ${getEmailProviderName()}.`,
       body: `${paragraph("This was sent by <code>npm run test:email</code>. If you can read it, the provider, sender domain and template are all working.")}
         ${detailsTable([

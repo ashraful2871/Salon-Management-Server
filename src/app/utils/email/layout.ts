@@ -2,14 +2,34 @@ import config from "../../../config";
 import { SITE_NAME } from "../brand";
 
 /**
- * The email design system: one layout and a handful of blocks every template
- * in `emailTemplates.ts` is built from, so all mail looks like the website.
+ * The email design system: one layout and a few blocks every template in
+ * `emailTemplates.ts` is built from.
+ *
+ * The look follows the transactional mail of large consumer services: a white
+ * page, the logo top-left, one left-aligned column of text, hairline rules
+ * instead of boxes, a single solid button, and a plain footer with the
+ * company's details. Colour is kept for the button and links.
  *
  * Email HTML is not web HTML. Gmail, Outlook and Yahoo drop flexbox, grid,
  * CSS variables and much of a <style> block, so everything here is nested
- * tables with inline styles; the <style> block only carries what is safe to
- * lose (mobile padding, stacking, link colors). Outlook desktop ignores
- * border-radius, which only squares the corners off.
+ * tables with inline styles; the <style> blocks only carry what is safe to
+ * lose (mobile padding and stacking, dark mode). Outlook desktop ignores
+ * border-radius.
+ *
+ * Dark mode. The mail declares `color-scheme: light dark`, and every coloured
+ * element carries a `dm-*` class that the dark styles below re-colour:
+ *  - Apple Mail (iPhone, iPad, Mac), Outlook for Mac/iOS/Android and other
+ *    clients that support `prefers-color-scheme` show our own dark design,
+ *    with the white logo (`config.email.logoDarkUrl`) swapped in.
+ *  - Outlook.com and the new Outlook darken mail themselves and mark it with
+ *    `data-ogsc` / `data-ogsb`; the same palette is applied through those.
+ *  - Gmail (web, Android, iOS) supports no dark-mode CSS at all. Its apps
+ *    recolour the mail on their own and Gmail on the web leaves it light. So
+ *    the light design has to survive that: the light logo is transparent with
+ *    a thin white edge around the black letters, invisible on white and what
+ *    keeps "Stylio" readable on Gmail's dark grey.
+ * Each kind of rule sits in its own <style> block, so a client that throws
+ * out one block it doesn't understand keeps the rest.
  *
  * Blocks take HTML. Escape anything a person typed (names, notes, reasons)
  * with `escapeHtml` before it goes in; labels passed as plain strings are
@@ -21,46 +41,82 @@ import { SITE_NAME } from "../brand";
  * not understand oklch. Keep them in step if the site's palette changes.
  */
 export const EMAIL_COLORS = {
-  page: "#f5f3ee", // --muted
-  surface: "#ffffff", // --surface
-  subtle: "#f8f7f2", // --surface-subtle
+  page: "#ffffff",
   text: "#1d1a14", // --foreground
   body: "#3d3a32",
-  muted: "#66635a", // --muted-foreground
-  border: "#e2e0d7", // --border
-  hairline: "#efece4",
-  primary: "#976700", // --primary (gold, AA with white text)
-  primaryHover: "#855a00", // --primary-hover
-  primarySoft: "#fbf1dc", // --primary-soft
-  gold: "#bc8200", // --gold
-  goldLight: "#ddc78a", // --gold-light
+  muted: "#6b675e", // --muted-foreground, a step lighter for small print
+  rule: "#e8e6df", // --border
+  panel: "#f6f5f1", // --surface-subtle
+  primary: "#976700", // --primary (AA with white text)
+  primaryHover: "#855a00",
   success: "#036639",
-  successSoft: "#e3f8e9",
   warning: "#814d00",
-  warningSoft: "#fff0cc",
   danger: "#b7191c",
-  dangerSoft: "#ffedeb",
   info: "#1a609e",
-  infoSoft: "#e8f3ff",
+} as const;
+
+/**
+ * The same roles for dark mode: a warm near-black page (the site's charcoal,
+ * darker) and text that keeps AA contrast on it. The brand gold is lifted so
+ * links stay readable; the button keeps the site's gold.
+ */
+export const EMAIL_DARK_COLORS = {
+  page: "#161512",
+  text: "#f3f1eb",
+  body: "#d9d5cc",
+  muted: "#a6a196",
+  rule: "#38352f",
+  ruleStrong: "#77726a",
+  panel: "#23211d",
+  link: "#e6b04a",
+  secondaryBorder: "#4d4942",
 } as const;
 
 const C = EMAIL_COLORS;
+const D = EMAIL_DARK_COLORS;
 
 export type Tone = "neutral" | "brand" | "success" | "warning" | "danger" | "info";
+const TONES: Tone[] = ["neutral", "brand", "success", "warning", "danger", "info"];
 
-const TONES: Record<Tone, { fg: string; bg: string; border: string }> = {
-  neutral: { fg: C.body, bg: C.subtle, border: C.border },
-  brand: { fg: C.primaryHover, bg: C.primarySoft, border: C.goldLight },
-  success: { fg: C.success, bg: C.successSoft, border: C.success },
-  warning: { fg: C.warning, bg: C.warningSoft, border: C.warning },
-  danger: { fg: C.danger, bg: C.dangerSoft, border: C.danger },
-  info: { fg: C.info, bg: C.infoSoft, border: C.info },
+/** Notice backgrounds: a faint tint, never a coloured border. */
+const PANEL: Record<Tone, string> = {
+  neutral: C.panel,
+  brand: "#fbf6ea",
+  success: "#eff8f2",
+  warning: "#fdf6e3",
+  danger: "#fdf1f0",
+  info: "#f1f6fb",
 };
 
-// Inter and Outfit are the site's fonts. Apple Mail, iOS and Samsung load them;
-// Gmail and Outlook fall back to the system stack, which is fine.
-const FONT = "Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
-const FONT_DISPLAY = "Outfit,Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+const TONE_TEXT: Record<Tone, string> = {
+  neutral: C.text,
+  brand: C.primaryHover,
+  success: C.success,
+  warning: C.warning,
+  danger: C.danger,
+  info: C.info,
+};
+
+const DARK_PANEL: Record<Tone, string> = {
+  neutral: D.panel,
+  brand: "#2b2416",
+  success: "#14281d",
+  warning: "#2c2414",
+  danger: "#321b19",
+  info: "#16222e",
+};
+
+const DARK_TONE_TEXT: Record<Tone, string> = {
+  neutral: D.text,
+  brand: D.link,
+  success: "#6cd29b",
+  warning: "#f0b552",
+  danger: "#ff8f86",
+  info: "#86bbef",
+};
+
+// The system font of each device: what Apple, Google and most large senders use.
+const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Helvetica,Arial,sans-serif";
 const FONT_MONO = "'SFMono-Regular',Menlo,Consolas,'Liberation Mono','Courier New',monospace";
 
 /** For anything a person typed. It lands in someone else's inbox, so it must not add links or markup. */
@@ -80,48 +136,58 @@ const siteUrl = () => config.frontend_url.replace(/\/+$/, "");
 /** An absolute link into the website. */
 export const siteLink = (path = "/") => `${siteUrl()}${path.startsWith("/") ? path : `/${path}`}`;
 
+const siteHost = () => {
+  try {
+    return new URL(siteUrl()).host.replace(/^www\./, "");
+  } catch {
+    return siteUrl();
+  }
+};
+
 /* ---------------------------------------------------------------- blocks */
 
 /** A body paragraph. `html` is trusted. */
 export const paragraph = (html: string, opts: { muted?: boolean; small?: boolean; align?: "left" | "center" } = {}) =>
-  `<p style="margin:0 0 16px;font-family:${FONT};font-size:${opts.small ? "13px" : "15px"};line-height:${
-    opts.small ? "20px" : "24px"
-  };color:${opts.muted ? C.muted : C.body};${opts.align === "center" ? "text-align:center;" : ""}">${html}</p>`;
+  `<p class="${opts.muted ? "dm-muted" : "dm-body"}" style="margin:0 0 16px;font-family:${FONT};font-size:${
+    opts.small ? "14px" : "16px"
+  };line-height:${opts.small ? "22px" : "26px"};color:${opts.muted ? C.muted : C.body};${
+    opts.align === "center" ? "text-align:center;" : ""
+  }">${html}</p>`;
+
+/** The grey line under the heading: a date, a time, an amount. `html` is trusted. */
+export const lead = (html: string) =>
+  `<p class="dm-muted" style="margin:-8px 0 24px;font-family:${FONT};font-size:17px;line-height:26px;color:${C.muted};">${html}</p>`;
 
 /** "Hi Rahim," - the name is escaped. */
 export const greeting = (name: string | null | undefined) =>
-  `<p style="margin:0 0 16px;font-family:${FONT};font-size:16px;line-height:24px;font-weight:600;color:${C.text};">Hi ${escapeHtml(
-    name?.trim() || "there",
-  )},</p>`;
+  paragraph(`Hi ${escapeHtml(name?.trim() || "there")},`);
 
 /** Bold text inside a paragraph. `html` is trusted. */
-export const strong = (html: string) => `<strong style="color:${C.text};font-weight:600;">${html}</strong>`;
+export const strong = (html: string) =>
+  `<strong class="dm-text" style="color:${C.text};font-weight:600;">${html}</strong>`;
 
-/** An inline link in the brand color. Both arguments are escaped. */
+/** An inline link in the brand colour. Both arguments are escaped. */
 export const textLink = (href: string, label: string) =>
-  `<a href="${escapeHtml(href)}" target="_blank" style="color:${C.primary};font-weight:600;text-decoration:underline;">${escapeHtml(
+  `<a href="${escapeHtml(href)}" target="_blank" class="dm-link" style="color:${C.primary};text-decoration:underline;">${escapeHtml(
     label,
   )}</a>`;
 
 /**
- * A pill button that survives Outlook: the colour sits on the table cell, so
- * the whole pill is filled even where the link's padding is ignored.
+ * The call to action. The colour sits on the table cell, so Outlook fills the
+ * whole button even where it ignores the link's padding. The gold button reads
+ * on both the light and the dark page, so only the secondary one changes.
  */
-export const button = (
-  href: string,
-  label: string,
-  opts: { variant?: "primary" | "secondary"; align?: "left" | "center" } = {},
-) => {
+export const button = (href: string, label: string, opts: { variant?: "primary" | "secondary" } = {}) => {
   const primary = opts.variant !== "secondary";
-  const bg = primary ? C.primary : C.surface;
+  const bg = primary ? C.primary : C.page;
   const fg = primary ? "#ffffff" : C.text;
-  const border = primary ? C.primary : C.border;
-  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" ${
-    opts.align === "center" ? 'align="center" ' : ""
-  }style="margin:8px ${opts.align === "center" ? "auto" : "0"} 24px;">
+  const border = primary ? C.primary : "#cfccc2";
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 28px;">
   <tr>
-    <td align="center" bgcolor="${bg}" style="border-radius:999px;background-color:${bg};border:1px solid ${border};">
-      <a href="${escapeHtml(href)}" target="_blank" style="display:inline-block;padding:13px 28px;font-family:${FONT};font-size:15px;line-height:20px;font-weight:600;color:${fg};text-decoration:none;border-radius:999px;">${escapeHtml(
+    <td align="center" bgcolor="${bg}"${primary ? "" : ' class="dm-btn2"'} style="border-radius:6px;background-color:${bg};border:1px solid ${border};">
+      <a href="${escapeHtml(href)}" target="_blank"${
+        primary ? "" : ' class="dm-text"'
+      } style="display:inline-block;padding:13px 24px;font-family:${FONT};font-size:16px;line-height:20px;font-weight:600;color:${fg};text-decoration:none;border-radius:6px;">${escapeHtml(
         label,
       )}</a>
     </td>
@@ -131,40 +197,46 @@ export const button = (
 
 /** Under a button: the raw link, for clients that block buttons. */
 export const fallbackLink = (url: string) =>
-  `<p style="margin:0 0 6px;font-family:${FONT};font-size:13px;line-height:20px;color:${C.muted};">Button not working? Copy and paste this link into your browser:</p>
-<p style="margin:0 0 20px;font-family:${FONT};font-size:13px;line-height:20px;word-break:break-all;"><a href="${escapeHtml(
-    url,
-  )}" target="_blank" style="color:${C.primary};text-decoration:underline;">${escapeHtml(url)}</a></p>`;
+  paragraph(
+    `If the button doesn't work, copy this link into your browser:<br><a href="${escapeHtml(
+      url,
+    )}" target="_blank" class="dm-link" style="color:${C.primary};text-decoration:underline;word-break:break-all;">${escapeHtml(
+      url,
+    )}</a>`,
+    { muted: true, small: true },
+  );
+
+/** A section heading inside the body. */
+export const subheading = (text: string) =>
+  `<h2 class="dm-text" style="margin:12px 0 4px;font-family:${FONT};font-size:18px;line-height:26px;font-weight:700;color:${C.text};">${escapeHtml(
+    text,
+  )}</h2>`;
 
 export type DetailRow = [label: string, valueHtml: string, opts?: { mono?: boolean; strong?: boolean }];
 
 /**
- * Label / value pairs in a bordered card - booking details, receipt lines.
- * Labels are escaped; values are trusted HTML (escape what a person typed).
+ * Label / value rows between hairlines - booking details, receipt lines.
+ * Rows with an empty value are left out. Labels are escaped; values are
+ * trusted HTML (escape what a person typed).
  */
 export const detailsTable = (rows: DetailRow[], opts: { title?: string } = {}) => {
   const shown = rows.filter(([, value]) => value !== "" && value != null);
   if (!shown.length) return "";
   const cells = shown
-    .map(([label, value, o], i) => {
-      const line = i < shown.length - 1 ? `border-bottom:1px solid ${C.hairline};` : "";
-      return `<tr>
-      <td valign="top" style="padding:12px 16px;${line}font-family:${FONT};font-size:14px;line-height:20px;color:${C.muted};width:42%;">${escapeHtml(
+    .map(
+      ([label, value, o]) => `<tr>
+      <td valign="top" class="dm-rule dm-muted" style="padding:13px 16px 13px 0;border-bottom:1px solid ${C.rule};font-family:${FONT};font-size:15px;line-height:22px;color:${C.muted};">${escapeHtml(
         label,
       )}</td>
-      <td valign="top" align="right" style="padding:12px 16px;${line}font-family:${
+      <td valign="top" align="right" class="dm-rule dm-text" style="padding:13px 0;border-bottom:1px solid ${C.rule};font-family:${
         o?.mono ? FONT_MONO : FONT
-      };font-size:14px;line-height:20px;color:${C.text};font-weight:${o?.strong ? 700 : 500};text-align:right;word-break:break-word;">${value}</td>
-    </tr>`;
-    })
+      };font-size:15px;line-height:22px;color:${C.text};font-weight:${o?.strong ? 700 : 400};text-align:right;word-break:break-word;">${value}</td>
+    </tr>`,
+    )
     .join("");
-  return `${
-    opts.title
-      ? `<p style="margin:8px 0 8px;font-family:${FONT};font-size:12px;line-height:16px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;color:${C.muted};">${escapeHtml(
-          opts.title,
-        )}</p>`
-      : ""
-  }<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px;border:1px solid ${C.border};border-radius:12px;border-collapse:separate;background-color:${C.surface};">
+  return `${opts.title ? subheading(opts.title) : ""}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="dm-rule" style="margin:${
+    opts.title ? "4px" : "0"
+  } 0 28px;border-top:1px solid ${C.rule};">
     ${cells}
   </table>`;
 };
@@ -177,55 +249,47 @@ export const dataTable = (columns: Array<{ label: string; align?: "left" | "righ
   const head = columns
     .map(
       (c) =>
-        `<th align="${c.align ?? "left"}" style="padding:10px 12px;background-color:${C.subtle};border-bottom:1px solid ${C.border};font-family:${FONT};font-size:12px;line-height:16px;font-weight:600;letter-spacing:0.04em;text-transform:uppercase;color:${C.muted};text-align:${
+        `<th align="${c.align ?? "left"}" class="dm-rule-strong dm-muted" style="padding:0 0 10px;border-bottom:1px solid ${C.text};font-family:${FONT};font-size:13px;line-height:18px;font-weight:600;color:${C.muted};text-align:${
           c.align ?? "left"
         };">${escapeHtml(c.label)}</th>`,
     )
     .join("");
   const body = rows
     .map(
-      (r, i) =>
+      (r) =>
         `<tr>${r
           .map(
             (cell, j) =>
-              `<td align="${columns[j]?.align ?? "left"}" style="padding:10px 12px;${
-                i < rows.length - 1 ? `border-bottom:1px solid ${C.hairline};` : ""
-              }font-family:${FONT};font-size:14px;line-height:20px;color:${C.text};text-align:${columns[j]?.align ?? "left"};">${cell}</td>`,
+              `<td align="${columns[j]?.align ?? "left"}" class="dm-rule dm-text" style="padding:12px 0;border-bottom:1px solid ${C.rule};font-family:${FONT};font-size:15px;line-height:22px;color:${C.text};text-align:${
+                columns[j]?.align ?? "left"
+              };">${cell}</td>`,
           )
           .join("")}</tr>`,
     )
     .join("");
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px;border:1px solid ${C.border};border-radius:12px;border-collapse:separate;overflow:hidden;">
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 28px;">
   <tr>${head}</tr>
   ${body}
 </table>`;
 };
 
-/** A tinted box with a coloured edge: notices, warnings, policies. `html` is trusted. */
-export const callout = (html: string, tone: Tone = "neutral", title?: string) => {
-  const t = TONES[tone];
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px;">
+/** A quiet notice on a faint panel: policies, warnings, security notes. `html` is trusted. */
+export const callout = (html: string, tone: Tone = "neutral", title?: string) =>
+  `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px;">
   <tr>
-    <td style="padding:14px 18px;background-color:${t.bg};border-left:4px solid ${t.border};border-radius:8px;font-family:${FONT};font-size:14px;line-height:22px;color:${
-      tone === "neutral" ? C.body : t.fg
-    };">
+    <td class="dm-panel-${tone} dm-body" style="padding:16px 20px;background-color:${PANEL[tone]};border-radius:6px;font-family:${FONT};font-size:15px;line-height:23px;color:${C.body};">
       ${
         title
-          ? `<div style="font-weight:700;margin:0 0 4px;color:${tone === "neutral" ? C.text : t.fg};">${escapeHtml(title)}</div>`
+          ? `<div class="dm-tone-${tone}" style="margin:0 0 4px;font-weight:600;color:${TONE_TEXT[tone]};">${escapeHtml(title)}</div>`
           : ""
       }${html}
     </td>
   </tr>
 </table>`;
-};
 
-/** A small coloured pill, e.g. "Confirmed" above the heading or "Paid" in a receipt. */
-export const badge = (text: string, tone: Tone = "brand") => {
-  const t = TONES[tone];
-  return `<span style="display:inline-block;padding:4px 12px;border-radius:999px;background-color:${t.bg};color:${t.fg};font-family:${FONT};font-size:12px;line-height:16px;font-weight:600;letter-spacing:0.02em;">${escapeHtml(
-    text,
-  )}</span>`;
-};
+/** A status word in its colour, e.g. "Paid" in a receipt row. */
+export const badge = (text: string, tone: Tone = "neutral") =>
+  `<span class="dm-tone-${tone}" style="font-family:${FONT};font-weight:600;color:${TONE_TEXT[tone]};">${escapeHtml(text)}</span>`;
 
 const SELECT_ALL = "-webkit-user-select:all;-moz-user-select:all;-ms-user-select:all;user-select:all;";
 
@@ -235,21 +299,27 @@ const SELECT_ALL = "-webkit-user-select:all;-moz-user-select:all;-ms-user-select
  * tap or double-click selects all of it, and Gmail and Apple Mail can offer
  * their own "Copy code" / AutoFill for it. All arguments are escaped.
  */
-export const codeCard = (opts: { label: string; code: string; note?: string; size?: "lg" | "md" }) => {
-  const size = opts.size === "md" ? 26 : 36;
-  const spacing = opts.size === "md" ? 4 : 8;
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px;">
+export const codeCard = (opts: { code: string; label?: string; note?: string; size?: "lg" | "md" }) => {
+  const size = opts.size === "md" ? 26 : 34;
+  const spacing = opts.size === "md" ? 3 : 6;
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:4px 0 24px;">
   <tr>
-    <td align="center" style="padding:22px 16px 20px;background-color:${C.primarySoft};border:1px dashed ${C.goldLight};border-radius:12px;">
-      <div style="font-family:${FONT};font-size:12px;line-height:16px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;color:${C.primaryHover};margin:0 0 10px;">${escapeHtml(
-        opts.label,
-      )}</div>
-      <div class="code" style="font-family:${FONT_MONO};font-size:${size}px;line-height:${size + 8}px;font-weight:700;letter-spacing:${spacing}px;padding-left:${spacing}px;color:${C.text};${SELECT_ALL}">${escapeHtml(
+    <td align="center" class="dm-panel" style="padding:24px 16px;background-color:${C.panel};border-radius:6px;">
+      ${
+        opts.label
+          ? `<div class="dm-muted" style="margin:0 0 6px;font-family:${FONT};font-size:14px;line-height:20px;color:${C.muted};">${escapeHtml(
+              opts.label,
+            )}</div>`
+          : ""
+      }
+      <div class="code dm-text" style="font-family:${FONT};font-size:${size}px;line-height:${size + 8}px;font-weight:700;letter-spacing:${spacing}px;padding-left:${spacing}px;color:${C.text};font-variant-numeric:tabular-nums;${SELECT_ALL}">${escapeHtml(
         opts.code,
       )}</div>
       ${
         opts.note
-          ? `<div style="font-family:${FONT};font-size:13px;line-height:20px;color:${C.muted};margin:10px 0 0;">${escapeHtml(opts.note)}</div>`
+          ? `<div class="dm-muted" style="margin:8px 0 0;font-family:${FONT};font-size:14px;line-height:20px;color:${C.muted};">${escapeHtml(
+              opts.note,
+            )}</div>`
           : ""
       }
     </td>
@@ -257,30 +327,26 @@ export const codeCard = (opts: { label: string; code: string; note?: string; siz
 </table>`;
 };
 
-/** A large figure: the amount on a receipt, a payout, a serial. `value` is trusted HTML. */
-export const amountCard = (label: string, value: string, opts: { tone?: Tone; note?: string } = {}) => {
-  const fg = opts.tone && opts.tone !== "neutral" ? TONES[opts.tone].fg : C.text;
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px;">
+/** A large figure with its label above: an amount paid, a payout. `value` is trusted HTML. */
+export const amountCard = (label: string, value: string, opts: { note?: string } = {}) =>
+  `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 28px;">
   <tr>
-    <td align="center" style="padding:22px 16px;background-color:${C.subtle};border:1px solid ${C.border};border-radius:12px;">
-      <div style="font-family:${FONT};font-size:12px;line-height:16px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;color:${C.muted};margin:0 0 8px;">${escapeHtml(
-        label,
-      )}</div>
-      <div style="font-family:${FONT_DISPLAY};font-size:32px;line-height:40px;font-weight:700;color:${fg};">${value}</div>
+    <td style="font-family:${FONT};">
+      <div class="dm-muted" style="margin:0 0 2px;font-size:14px;line-height:20px;color:${C.muted};">${escapeHtml(label)}</div>
+      <div class="dm-text" style="font-size:34px;line-height:42px;font-weight:700;color:${C.text};letter-spacing:-0.5px;">${value}</div>
       ${
         opts.note
-          ? `<div style="font-family:${FONT};font-size:13px;line-height:20px;color:${C.muted};margin:8px 0 0;">${opts.note}</div>`
+          ? `<div class="dm-muted" style="margin:2px 0 0;font-size:14px;line-height:20px;color:${C.muted};">${opts.note}</div>`
           : ""
       }
     </td>
   </tr>
 </table>`;
-};
 
 /**
- * Two (or more) figures side by side in the brand tint - a booking's serial
- * and token. They stack on phones. Labels and notes are escaped; `value` is
- * trusted HTML; `code` values get the one-tap select of `codeCard`.
+ * Figures side by side on a panel - a booking's serial and token. They stack
+ * on phones. Labels and notes are escaped; `value` is trusted HTML; `code`
+ * values get the one-tap select of `codeCard`.
  */
 export const splitCard = (
   cells: Array<{ label: string; value: string; sub?: string; code?: boolean }>,
@@ -289,67 +355,84 @@ export const splitCard = (
   const width = Math.floor(100 / Math.max(cells.length, 1));
   const tds = cells
     .map(
-      (c, i) => `<td class="stack${i > 0 ? " stack-split" : ""}" width="${width}%" align="center" valign="top" style="padding:20px 12px 16px;${
-        i > 0 ? `border-left:1px solid ${C.goldLight};` : ""
-      }">
-        <div style="font-family:${FONT};font-size:12px;line-height:16px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;color:${C.primaryHover};margin:0 0 8px;">${escapeHtml(
+      (c, i) => `<td class="stack" width="${width}%" valign="top" style="padding:20px ${i === cells.length - 1 ? "20px" : "8px"} 18px 20px;">
+        <div class="dm-muted" style="margin:0 0 4px;font-family:${FONT};font-size:14px;line-height:20px;color:${C.muted};">${escapeHtml(
           c.label,
         )}</div>
-        <div${c.code ? ' class="code"' : ""} style="font-family:${c.code ? FONT_MONO : FONT_DISPLAY};font-size:${c.code ? 24 : 28}px;line-height:34px;font-weight:700;letter-spacing:${
-          c.code ? "3px" : "0"
+        <div class="${c.code ? "code " : ""}dm-text" style="font-family:${c.code ? FONT_MONO : FONT};font-size:24px;line-height:32px;font-weight:700;letter-spacing:${
+          c.code ? "1px" : "0"
         };color:${C.text};${c.code ? SELECT_ALL : ""}">${c.value}</div>
-        ${c.sub ? `<div style="font-family:${FONT};font-size:13px;line-height:20px;color:${C.muted};margin:4px 0 0;">${escapeHtml(c.sub)}</div>` : ""}
+        ${
+          c.sub
+            ? `<div class="dm-muted" style="margin:2px 0 0;font-family:${FONT};font-size:14px;line-height:20px;color:${C.muted};">${escapeHtml(
+                c.sub,
+              )}</div>`
+            : ""
+        }
       </td>`,
     )
     .join("");
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px;background-color:${C.primarySoft};border:1px dashed ${C.goldLight};border-radius:12px;border-collapse:separate;">
-  <tr>${tds}</tr>${
-    note
-      ? `<tr><td colspan="${cells.length}" align="center" style="padding:0 16px 18px;font-family:${FONT};font-size:13px;line-height:20px;color:${C.muted};">${escapeHtml(note)}</td></tr>`
-      : ""
-  }
-</table>`;
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="dm-panel" style="margin:4px 0 ${
+    note ? "12px" : "28px"
+  };background-color:${C.panel};border-radius:6px;">
+  <tr>${tds}</tr>
+</table>${note ? paragraph(escapeHtml(note), { muted: true, small: true }) : ""}`;
 };
 
 /** A quoted message (a salon's reply, a note). `html` is trusted. */
 export const quote = (html: string) =>
   `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px;">
   <tr>
-    <td style="padding:14px 18px;background-color:${C.subtle};border-left:4px solid ${C.gold};border-radius:8px;font-family:${FONT};font-size:15px;line-height:24px;color:${C.body};font-style:italic;">${html}</td>
+    <td class="dm-rule dm-body" style="padding:2px 0 2px 16px;border-left:3px solid ${C.rule};font-family:${FONT};font-size:16px;line-height:26px;color:${C.body};">${html}</td>
   </tr>
 </table>`;
 
 /** A bulleted list. Items are trusted HTML. */
 export const bulletList = (items: string[]) =>
-  `<ul style="margin:0 0 20px;padding:0 0 0 20px;font-family:${FONT};font-size:15px;line-height:24px;color:${C.body};">${items
+  `<ul class="dm-body" style="margin:0 0 20px;padding:0 0 0 22px;font-family:${FONT};font-size:16px;line-height:26px;color:${C.body};">${items
     .map((i) => `<li style="margin:0 0 6px;">${i}</li>`)
     .join("")}</ul>`;
 
-/** A small heading inside the body, for emails with several sections. */
-export const subheading = (text: string) =>
-  `<h2 style="margin:8px 0 12px;font-family:${FONT_DISPLAY};font-size:17px;line-height:24px;font-weight:700;color:${C.text};">${escapeHtml(
-    text,
-  )}</h2>`;
-
 /** A hairline between sections. */
 export const divider = () =>
-  `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 24px;"><tr><td style="border-top:1px solid ${C.hairline};font-size:0;line-height:0;height:1px;">&nbsp;</td></tr></table>`;
+  `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 24px;"><tr><td class="dm-rule" style="border-top:1px solid ${C.rule};font-size:0;line-height:0;height:1px;">&nbsp;</td></tr></table>`;
+
+/* ------------------------------------------------------------- dark mode */
+
+/**
+ * The dark palette as CSS rules over the `dm-*` classes. `sel` turns a class
+ * into the selector(s) it applies under.
+ */
+const darkRules = (sel: (cls: string) => string) =>
+  [
+    `${sel("dm-page")}{background-color:${D.page} !important;}`,
+    `${sel("dm-text")}{color:${D.text} !important;}`,
+    `${sel("dm-body")}{color:${D.body} !important;}`,
+    `${sel("dm-muted")}{color:${D.muted} !important;}`,
+    `${sel("dm-link")}{color:${D.link} !important;}`,
+    `${sel("dm-rule")}{border-color:${D.rule} !important;}`,
+    `${sel("dm-rule-strong")}{border-color:${D.ruleStrong} !important;}`,
+    `${sel("dm-panel")}{background-color:${D.panel} !important;}`,
+    ...TONES.map((t) => `${sel(`dm-panel-${t}`)}{background-color:${DARK_PANEL[t]} !important;}`),
+    ...TONES.map((t) => `${sel(`dm-tone-${t}`)}{color:${DARK_TONE_TEXT[t]} !important;}`),
+    `${sel("dm-btn2")}{background-color:${D.page} !important;border-color:${D.secondaryBorder} !important;}`,
+    `${sel("dm-logo-light")}{display:none !important;}`,
+    `${sel("dm-logo-dark")}{display:block !important;max-height:none !important;overflow:visible !important;}`,
+  ].join("\n      ");
 
 /* ---------------------------------------------------------------- layout */
 
 export type EmailLayoutOptions = {
-  /** The big heading, trusted HTML. Also the document <title> (tags stripped). */
+  /** The heading, trusted HTML. Also the document <title> (tags stripped). */
   heading: string;
   /** The body, built from the blocks above. */
   body: string;
   /**
    * The grey line inbox lists show after the subject. Plain text, escaped.
-   * Without it clients show the first words of the email, i.e. the logo's alt text.
+   * Without it clients show the first words of the email instead.
    */
   preheader?: string;
-  /** A pill above the heading: "Confirmed", "Receipt", "Action needed". */
-  badge?: { text: string; tone?: Tone };
-  /** Why the recipient got this, under the footer links. Trusted HTML. */
+  /** Why the recipient got this, in the footer. Trusted HTML. */
   footerNote?: string;
   /**
    * False leaves every link out - logo and footer included. For the
@@ -362,15 +445,31 @@ export type EmailLayoutOptions = {
 // Pads the preview after the preheader so clients do not fill it with body text.
 const PREHEADER_FILLER = "&#847;&zwnj;&nbsp;".repeat(90);
 
+const footerLink = (href: string, label: string) =>
+  `<a href="${escapeHtml(href)}" target="_blank" class="dm-muted" style="color:${C.muted};text-decoration:underline;">${escapeHtml(
+    label,
+  )}</a>`;
+
 /**
- * Wraps a body in the branded shell: logo header with the gold accent, white
- * card, footer with the site links. The whole template is a centred 600 px
- * table that narrows to the screen on phones.
+ * Wraps a body in the shell every email shares: logo, one 600 px column that
+ * narrows to the screen on phones, and the footer.
  */
-export const emailLayout = ({ heading, body, preheader, badge: tag, footerNote, links = true }: EmailLayoutOptions) => {
+export const emailLayout = ({ heading, body, preheader, footerNote, links = true }: EmailLayoutOptions) => {
   const year = new Date().getFullYear();
   const home = siteUrl();
   const title = heading.replace(/<[^>]+>/g, "");
+  const img = (src: string, cls: string) =>
+    `<img src="${escapeHtml(src)}" width="78" height="44" alt="${escapeHtml(
+      SITE_NAME,
+    )}" class="${cls}" style="display:block;width:78px;height:44px;border:0;outline:none;font-family:${FONT};font-size:24px;line-height:44px;font-weight:700;color:${C.text};">`;
+  // The white logo stays hidden (and out of Outlook desktop) unless a dark-mode
+  // rule shows it in place of the black one.
+  const logo = `${img(config.email.logoUrl, "dm-logo-light dm-text")}<!--[if !mso]><!--><div class="dm-logo-dark" style="display:none;max-height:0;overflow:hidden;mso-hide:all;">${img(
+    config.email.logoDarkUrl,
+    "",
+  )}</div><!--<![endif]-->`;
+  const small = `margin:0 0 10px;font-family:${FONT};font-size:13px;line-height:20px;color:${C.muted};`;
+
   return `<!DOCTYPE html>
 <html lang="en" xmlns="http://www.w3.org/1999/xhtml" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
 <head>
@@ -379,18 +478,15 @@ export const emailLayout = ({ heading, body, preheader, badge: tag, footerNote, 
   <meta http-equiv="X-UA-Compatible" content="IE=edge">
   <meta name="x-apple-disable-message-reformatting">
   <meta name="format-detection" content="telephone=no, date=no, address=no, email=no, url=no">
-  <meta name="color-scheme" content="light only">
-  <meta name="supported-color-schemes" content="light only">
+  <meta name="color-scheme" content="light dark">
+  <meta name="supported-color-schemes" content="light dark">
   <title>${title}</title>
   <!--[if mso]>
   <noscript><xml><o:OfficeDocumentSettings><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml></noscript>
   <style>table,td,div,p,a,span,h1,h2{font-family:'Segoe UI',Arial,sans-serif !important;}</style>
   <![endif]-->
-  <!--[if !mso]><!-->
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@600;700&display=swap" rel="stylesheet">
-  <!--<![endif]-->
   <style>
-    :root { color-scheme: light only; supported-color-schemes: light only; }
+    :root { color-scheme: light dark; supported-color-schemes: light dark; }
     body { margin:0 !important; padding:0 !important; width:100% !important; -webkit-text-size-adjust:100%; -ms-text-size-adjust:100%; }
     table, td { mso-table-lspace:0pt; mso-table-rspace:0pt; }
     img { border:0; outline:none; text-decoration:none; -ms-interpolation-mode:bicubic; }
@@ -399,83 +495,64 @@ export const emailLayout = ({ heading, body, preheader, badge: tag, footerNote, 
     .code { -webkit-user-select:all; user-select:all; }
     @media only screen and (max-width:620px) {
       .container { width:100% !important; }
-      .outer { padding:16px 10px !important; }
-      .card-pad { padding:28px 22px !important; }
-      .sign-pad { padding:0 22px 28px !important; }
-      .head-pad { padding:24px 22px 18px !important; }
-      .heading { font-size:22px !important; line-height:30px !important; }
-      .stack { display:block !important; width:100% !important; box-sizing:border-box; }
-      .stack-split { border-left:0 !important; border-top:1px solid ${C.goldLight} !important; }
-      .code { font-size:30px !important; letter-spacing:6px !important; }
+      .px { padding-left:20px !important; padding-right:20px !important; }
+      .top { padding-top:28px !important; }
+      .h1 { font-size:22px !important; line-height:30px !important; }
+      .stack { display:block !important; width:100% !important; box-sizing:border-box; padding:16px 20px 0 20px !important; }
+      .stack:last-child { padding-bottom:16px !important; }
     }
   </style>
+  <style>
+    @media (prefers-color-scheme: dark) {
+      ${darkRules((cls) => `.${cls}`)}
+    }
+  </style>
+  <style>
+      ${darkRules((cls) => `[data-ogsc] .${cls}, [data-ogsb] .${cls}`)}
+  </style>
 </head>
-<body id="body" style="margin:0;padding:0;width:100%;background-color:${C.page};word-spacing:normal;">
+<body id="body" class="dm-page" style="margin:0;padding:0;width:100%;background-color:${C.page};word-spacing:normal;">
   <!--preheader:start--><div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;color:${C.page};">${
     preheader ? escapeHtml(preheader) : ""
   }${PREHEADER_FILLER}</div><!--preheader:end-->
-  <div role="article" aria-roledescription="email" aria-label="${escapeHtml(title)}" lang="en" style="background-color:${C.page};">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:${C.page};">
+  <div role="article" aria-roledescription="email" aria-label="${escapeHtml(title)}" lang="en" class="dm-page" style="background-color:${C.page};">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="dm-page" style="background-color:${C.page};">
     <tr>
-      <td align="center" class="outer" style="padding:32px 16px;">
+      <td align="center">
         <!--[if mso]><table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
         <table role="presentation" class="container" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;">
           <tr>
-            <td style="background-color:${C.surface};border:1px solid ${C.border};border-radius:16px;overflow:hidden;">
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-                <tr>
-                  <td height="4" bgcolor="${C.gold}" style="height:4px;line-height:4px;font-size:0;background-color:${C.gold};background-image:linear-gradient(90deg,#d19000,${C.gold},#ac7400);border-radius:16px 16px 0 0;">&nbsp;</td>
-                </tr>
-                <tr>
-                  <td align="center" class="head-pad" style="padding:28px 40px 20px;border-bottom:1px solid ${C.hairline};">
-                    ${links ? `<a href="${escapeHtml(home)}" target="_blank" style="text-decoration:none;">` : ""}
-                      <img src="${escapeHtml(config.email.logoUrl)}" width="120" height="71" alt="${escapeHtml(
-                        SITE_NAME,
-                      )}" style="display:block;width:120px;max-width:120px;height:auto;border:0;font-family:${FONT_DISPLAY};font-size:26px;line-height:32px;font-weight:700;color:${C.text};">
-                    ${links ? "</a>" : ""}
-                  </td>
-                </tr>
-                <tr>
-                  <td class="card-pad" style="padding:36px 40px 20px;">
-                    ${tag ? `<div style="margin:0 0 14px;">${badge(tag.text, tag.tone ?? "brand")}</div>` : ""}
-                    <h1 class="heading" style="margin:0 0 20px;font-family:${FONT_DISPLAY};font-size:26px;line-height:34px;font-weight:700;color:${C.text};letter-spacing:-0.01em;">${heading}</h1>
-                    ${body}
-                  </td>
-                </tr>
-                <tr>
-                  <td class="sign-pad" style="padding:0 40px 32px;">
-                    <p style="margin:0;font-family:${FONT};font-size:15px;line-height:24px;color:${C.body};">Thanks,<br><strong style="color:${C.text};">The ${escapeHtml(
-                      SITE_NAME,
-                    )} team</strong></p>
-                  </td>
-                </tr>
-              </table>
+            <td class="px top" style="padding:40px 32px 32px;">
+              ${links ? `<a href="${escapeHtml(home)}" target="_blank" style="text-decoration:none;">${logo}</a>` : logo}
             </td>
           </tr>
           <tr>
-            <td align="center" style="padding:28px 24px 8px;font-family:${FONT};font-size:13px;line-height:20px;color:${C.muted};">
-              <p style="margin:0 0 8px;font-family:${FONT};font-size:13px;line-height:20px;color:${C.muted};">
-                <strong style="color:${C.text};">${escapeHtml(SITE_NAME)}</strong> &middot; Book trusted salons near you
-              </p>
-              ${
-                links
-                  ? `<p style="margin:0 0 12px;font-family:${FONT};font-size:13px;line-height:20px;">
-                <a href="${escapeHtml(home)}" target="_blank" style="color:${C.primary};text-decoration:none;font-weight:600;">Website</a>
-                <span style="color:${C.border};">&nbsp;&nbsp;|&nbsp;&nbsp;</span>
-                <a href="${escapeHtml(siteLink("/dashboard"))}" target="_blank" style="color:${C.primary};text-decoration:none;font-weight:600;">My account</a>
-                <span style="color:${C.border};">&nbsp;&nbsp;|&nbsp;&nbsp;</span>
-                <a href="${escapeHtml(siteLink("/contact"))}" target="_blank" style="color:${C.primary};text-decoration:none;font-weight:600;">Help &amp; support</a>
-              </p>`
-                  : ""
-              }
-              ${
-                footerNote
-                  ? `<p style="margin:0 0 12px;font-family:${FONT};font-size:12px;line-height:18px;color:${C.muted};">${footerNote}</p>`
-                  : ""
-              }
-              <p style="margin:0;font-family:${FONT};font-size:12px;line-height:18px;color:${C.muted};">&copy; ${year} ${escapeHtml(
-                SITE_NAME,
-              )}. All rights reserved.</p>
+            <td class="px" style="padding:0 32px 12px;">
+              <h1 class="h1 dm-text" style="margin:0 0 20px;font-family:${FONT};font-size:26px;line-height:34px;font-weight:700;color:${C.text};letter-spacing:-0.3px;">${heading}</h1>
+              ${body}
+            </td>
+          </tr>
+          <tr>
+            <td class="px" style="padding:8px 32px 40px;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                <tr><td class="dm-rule" style="padding:24px 0 0;border-top:1px solid ${C.rule};">
+                  ${
+                    links
+                      ? `<p class="dm-muted" style="${small}">Questions? Visit our ${footerLink(
+                          siteLink("/contact"),
+                          "Help & Support",
+                        )} page.</p>`
+                      : ""
+                  }
+                  ${footerNote ? `<p class="dm-muted" style="${small}">${footerNote}</p>` : ""}
+                  <p class="dm-muted" style="${small}">${escapeHtml(SITE_NAME)}${
+                    config.email.postalAddress ? ` &middot; ${escapeHtml(config.email.postalAddress)}` : ""
+                  }</p>
+                  <p class="dm-muted" style="${small}margin:0;">&copy; ${year} ${escapeHtml(SITE_NAME)}${
+                    links ? ` &middot; ${footerLink(home, siteHost())}` : ""
+                  }</p>
+                </td></tr>
+              </table>
             </td>
           </tr>
         </table>
@@ -520,14 +597,14 @@ const decodeEntities = (s: string) =>
 
 const stripTags = (s: string) => s.replace(/<[^>]+>/g, "");
 
+// Marks a table-cell boundary until lines are assembled.
+const CELL = "\u0001";
+
 /**
  * The text/plain twin sent alongside every HTML email. Mail without one scores
  * worse with spam filters, and some people read mail as text only. Derived from
  * the HTML so templates are written once.
  */
-// Marks a table-cell boundary until lines are assembled.
-const CELL = "\u0001";
-
 export const htmlToText = (html: string) => {
   const text = html
     .replace(/<!--preheader:start-->[\s\S]*?<!--preheader:end-->/g, "")
