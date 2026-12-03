@@ -63,6 +63,8 @@ interface Config {
     provider: string;
     from: string;
     contactInbox: string;
+    /** Absolute URL of the logo every email shows in its header. */
+    logoUrl: string;
     resendApiKey: string;
     smtp: {
       host: string;
@@ -226,6 +228,13 @@ const config = {
     from: emailFrom,
     // Where the public contact form delivers. Unset → POST /contact replies 503.
     contactInbox: env("CONTACT_INBOX"),
+    // The header logo. Mail clients fetch it from the open web, so it must be
+    // an absolute public URL: by default the frontend serves it from
+    // public/email/stylio-logo.png. Set EMAIL_LOGO_URL to use a CDN copy, or
+    // while FRONTEND_URL is localhost (the inbox cannot reach that).
+    logoUrl:
+      env("EMAIL_LOGO_URL") ||
+      `${frontendUrl.replace(/\/+$/, "")}/email/stylio-logo.png`,
     resendApiKey: env("RESEND_API_KEY"),
     smtp: {
       host: env("SMTP_HOST"),

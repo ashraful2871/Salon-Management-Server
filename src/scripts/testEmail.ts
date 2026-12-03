@@ -11,6 +11,7 @@
  * the output.
  */
 import { sendEmail, getEmailProviderName } from "../app/utils/emailSender";
+import { detailsTable, emailLayout, escapeHtml, paragraph } from "../app/utils/email/layout";
 import config from "../config";
 
 import { SITE_NAME } from "../app/utils/brand";
@@ -31,14 +32,18 @@ const main = async () => {
   const result = await sendEmail(
     to,
     `${SITE_NAME} - email delivery test`,
-    `<div style="font-family:sans-serif;line-height:1.6">
-       <h2 style="margin:0 0 12px">Email delivery is working</h2>
-       <p>This was sent by <code>npm run test:email</code>.</p>
-       <p style="color:#7f8c8d;font-size:13px">
-         Provider: ${getEmailProviderName()}<br>
-         Sent at: ${new Date().toISOString()}
-       </p>
-     </div>`,
+    emailLayout({
+      heading: "Email delivery is working",
+      badge: { text: "Test", tone: "success" },
+      preheader: `Sent by npm run test:email via ${getEmailProviderName()}.`,
+      body: `${paragraph("This was sent by <code>npm run test:email</code>. If you can read it, the provider, sender domain and template are all working.")}
+        ${detailsTable([
+          ["Provider", getEmailProviderName()],
+          ["From", escapeHtml(config.email.from)],
+          ["Sent at", new Date().toISOString(), { mono: true }],
+          ["Logo URL", escapeHtml(config.email.logoUrl), { mono: true }],
+        ])}`,
+    }),
   );
   const elapsed = Date.now() - started;
 

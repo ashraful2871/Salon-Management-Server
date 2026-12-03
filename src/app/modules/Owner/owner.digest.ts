@@ -2,6 +2,7 @@ import { AppointmentStatus } from "@prisma/client";
 import config from "../../../config";
 import prisma from "../../shared/prisma";
 import { sendEmail } from "../../utils/emailSender";
+import { button, dataTable, emailLayout, greeting, paragraph } from "../../utils/email/layout";
 import { addDays, dateOnly, dayStart, dhakaDay } from "../Analytics/analytics.days";
 
 /**
@@ -22,25 +23,25 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 type BranchLine = { name: string; booked: number; cancelled: number; today: number };
 
 const digestHtml = (ownerName: string, day: string, lines: BranchLine[]) => {
-  const rows = lines
-    .map(
-      (l) =>
-        `<tr><td style="padding:6px 8px;border-bottom:1px solid #eee">${esc(l.name)}</td>` +
-        `<td style="padding:6px 8px;border-bottom:1px solid #eee;text-align:right">${l.booked}</td>` +
-        `<td style="padding:6px 8px;border-bottom:1px solid #eee;text-align:right">${l.cancelled}</td>` +
-        `<td style="padding:6px 8px;border-bottom:1px solid #eee;text-align:right">${l.today}</td></tr>`,
-    )
-    .join("");
-  return `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;color:#222">
-  <p>Hi ${esc(ownerName)},</p>
-  <p>Online bookings made on ${day}, per branch:</p>
-  <table style="border-collapse:collapse;width:100%;font-size:14px">
-    <tr style="text-align:left;color:#666"><th style="padding:6px 8px">Branch</th><th style="padding:6px 8px;text-align:right">New</th><th style="padding:6px 8px;text-align:right">Cancelled</th><th style="padding:6px 8px;text-align:right">On today</th></tr>
-    ${rows}
-  </table>
-  <p><a href="${config.frontend_url}/dashboard/calendar" style="display:inline-block;padding:10px 18px;border-radius:999px;background:#222;color:#fff;text-decoration:none">Open today's calendar</a></p>
-  <p style="font-size:12px;color:#777">You get this because booking emails are set to a daily digest. Change it in Settings → Notifications.</p>
-</div>`;
+  const total = (pick: (l: BranchLine) => number) => lines.reduce((n, l) => n + pick(l), 0);
+  return emailLayout({
+    heading: "Your daily booking digest",
+    badge: { text: `Bookings · ${day}`, tone: "brand" },
+    preheader: `${total((l) => l.booked)} new, ${total((l) => l.cancelled)} cancelled on ${day}; ${total((l) => l.today)} on today.`,
+    body: `${greeting(ownerName)}
+      ${paragraph(`Online bookings made on <strong>${esc(day)}</strong>, per branch:`)}
+      ${dataTable(
+        [
+          { label: "Branch" },
+          { label: "New", align: "right" },
+          { label: "Cancelled", align: "right" },
+          { label: "On today", align: "right" },
+        ],
+        lines.map((l) => [esc(l.name), String(l.booked), String(l.cancelled), `<strong>${l.today}</strong>`]),
+      )}
+      ${button(`${config.frontend_url}/dashboard/calendar`, "Open today's calendar")}`,
+    footerNote: "You get this because booking emails are set to a daily digest. Change it in Settings &rarr; Notifications.",
+  });
 };
 
 /**

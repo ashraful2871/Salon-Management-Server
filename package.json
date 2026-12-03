@@ -26,6 +26,7 @@
     "seed:prepaid": "ts-node-dev --transpile-only ./src/scripts/seedPrepaid.ts",
     "verify:owner": "ts-node-dev --transpile-only ./src/scripts/verifyOwner.ts",
     "test:email": "ts-node-dev --transpile-only ./src/scripts/testEmail.ts",
+    "preview:emails": "ts-node --transpile-only ./src/scripts/previewEmails.ts",
     "check:email": "ts-node-dev --transpile-only ./src/scripts/checkEmailKey.ts",
     "assistant:check": "ts-node-dev --transpile-only ./src/scripts/assistantReadiness.ts",
     "assistant:eval": "ts-node-dev --transpile-only ./src/scripts/evalAssistant.ts",

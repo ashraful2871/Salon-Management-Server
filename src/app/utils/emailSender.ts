@@ -1,6 +1,7 @@
 import config from "../../config";
 import { keyFingerprint, resendProvider } from "./email/resend.provider";
 import { smtpProvider } from "./email/smtp.provider";
+import { htmlToText } from "./email/layout";
 import { EmailProvider, EmailResult } from "./email/types";
 
 /**
@@ -153,7 +154,16 @@ export const sendEmail = async (
     return { ok: false, provider: "none", error: "No email provider configured" };
   }
 
-  const result = await provider.send({ to, subject, html, replyTo: opts.replyTo });
+  // Every mail goes out as HTML plus a plain-text twin: mail without one
+  // scores worse with spam filters, and some people read text only.
+  let text: string | undefined;
+  try {
+    text = htmlToText(html);
+  } catch {
+    text = undefined;
+  }
+
+  const result = await provider.send({ to, subject, html, text, replyTo: opts.replyTo });
 
   if (result.ok) {
     sentSinceBoot += 1;

@@ -19,3 +19,6 @@ seed-backups/
 spike-photos/
 spike-out/
 eval-photos/
+
+# npm run preview:emails output
+email-previews/

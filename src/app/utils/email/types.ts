@@ -13,6 +13,8 @@ export type EmailMessage = {
   to: string;
   subject: string;
   html: string;
+  /** The text/plain alternative; `sendEmail` derives it from `html`. */
+  text?: string;
   /** Where the recipient's reply goes, when that isn't EMAIL_FROM. */
   replyTo?: string;
 };

@@ -100,6 +100,8 @@ One entry point, `sendEmail(to, subject, html)` in `src/app/utils/emailSender.ts
 
 **Production cannot use SMTP here.** Render blocks outbound port 587, so nodemailer fails with `ETIMEDOUT` and then `ENETUNREACH` on the IPv6 fallback — an HTTPS API on 443 is the only transport that gets out. SMTP is for local development. `EMAIL_FROM` must be an address on a domain verified with the provider.
 
+Every template in `utils/emailTemplates.ts` is built from `utils/email/layout.ts` (the site's palette as hex, `emailLayout` + blocks such as `button`, `detailsTable`, `callout`, `codeCard`); tables and inline styles only, and `sendEmail` adds a text/plain twin via `htmlToText`. The header logo is the frontend's `public/email/stylio-logo.png`, loaded from `<FRONTEND_URL>/email/stylio-logo.png` unless `EMAIL_LOGO_URL` is set — moving that file breaks the logo in every email. `npm run preview:emails` writes every template with sample data to `email-previews/` without sending anything.
+
 `npm run test:email -- you@example.com` sends one real email and reports which provider handled it; run it on the deployed host before debugging anything else. `EMAIL_SETUP.md` is the full setup and troubleshooting guide.
 
 ## Environment

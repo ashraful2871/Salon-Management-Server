@@ -1,5 +1,60 @@
-import config from "../../config";
 import { SITE_NAME } from "./brand";
+import {
+  amountCard,
+  badge,
+  bulletList,
+  button,
+  callout,
+  codeCard,
+  DetailRow,
+  detailsTable,
+  divider,
+  emailLayout,
+  escapeHtml,
+  escapeMultiline,
+  fallbackLink,
+  greeting,
+  paragraph,
+  quote,
+  siteLink,
+  splitCard,
+  strong,
+  subheading,
+  textLink,
+  Tone,
+} from "./email/layout";
+
+/**
+ * Every email the API sends, each one a function that returns a complete HTML
+ * document. They are all built from the blocks in `email/layout.ts`, so every
+ * mail carries the same logo, colours and footer as the website.
+ *
+ * Values a person typed (names, notes, reasons, review replies) are escaped
+ * here; amounts, dates and ids built by the server are passed through.
+ */
+
+// Kept here so existing imports (`escapeHtml` from emailTemplates) still work.
+export { escapeHtml };
+
+const BOOKINGS_PATH = "/dashboard/appointments";
+const WALLET_PATH = "/dashboard/wallet";
+const CALENDAR_PATH = "/dashboard/calendar";
+
+const safe = (value: string | null | undefined) => escapeHtml(value ?? "");
+
+/** "If you think this is a mistake, contact us and quote this email." */
+const contactLine = (contactUrl: string) =>
+  paragraph(
+    `If you think this is a mistake, ${textLink(contactUrl, "contact us")} and quote this email.`,
+    { muted: true, small: true },
+  );
+
+/** A "Reason" box, or nothing when there is no reason. */
+const reasonBox = (reason: string | null | undefined, tone: Tone = "neutral", title = "Reason") =>
+  reason?.trim() ? callout(escapeMultiline(reason.trim()), tone, title) : "";
+
+/* ------------------------------------------------------------- bookings */
+
 export const getBookingConfirmationTemplate = (
   customerName: string,
   salonName: string,
@@ -20,432 +75,378 @@ export const getBookingConfirmationTemplate = (
   const serialNumber = identity?.serialNumber;
   // A serial only means something within its queue - salon + service +
   // counter + day - so it is always shown with the queue it belongs to.
-  const serialQueue = [serviceName, identity?.counterName]
-    .filter(Boolean)
-    .join(" · ");
+  const serialQueue = [serviceName, identity?.counterName].filter(Boolean).join(" · ");
 
   // The one thing the customer has to have at the counter, so it gets its own
-  // block above the details rather than a row inside them. Tables and inline
-  // styles throughout: Gmail and Outlook drop flexbox and most of a <style>.
-  const identityBlock =
-    token || serialNumber != null
-      ? `
-        <div class="token-card" style="background-color: #2c3e50; color: #ffffff; border-radius: 6px; padding: 20px 16px 12px; margin: 25px 0; text-align: center;">
-          <table style="width: 100%; border-collapse: collapse;">
-            <tr>
-              ${
-                serialNumber != null
-                  ? `<td style="text-align: center; padding: 4px 8px;">
-                      <div class="token-label" style="font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase; color: #a9b7c6; margin-bottom: 6px;">Your place in line</div>
-                      <div class="token-serial" style="font-size: 30px; font-weight: 700; line-height: 1.1; color: #ffffff;">Serial #${serialNumber}</div>
-                      <div class="token-queue" style="font-size: 13px; line-height: 1.4; color: #d5dde6; margin-top: 4px;">${serialQueue}</div>
-                    </td>`
-                  : ""
-              }
-              ${
-                token
-                  ? `<td style="text-align: center; padding: 4px 8px;">
-                      <div class="token-label" style="font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase; color: #a9b7c6; margin-bottom: 6px;">Booking token</div>
-                      <div class="token-code" style="font-family: 'Courier New', Courier, monospace; font-size: 24px; font-weight: 700; letter-spacing: 3px; line-height: 1.2; color: #ffffff;">${token}</div>
-                    </td>`
-                  : ""
-              }
-            </tr>
-          </table>
-          <p class="token-hint" style="font-size: 12px; color: #a9b7c6; margin: 14px 0 0;">
-            Show this${token ? " token" : ""} at the salon counter${
-              serialNumber != null
-                ? " - your serial is the order you will be called in for this service and counter"
-                : ""
-            }.
-          </p>
-        </div>`
-      : "";
+  // card above the details rather than a row inside them.
+  const cells: Parameters<typeof splitCard>[0] = [];
+  if (serialNumber != null) {
+    cells.push({ label: "Your place in line", value: `Serial #${serialNumber}`, sub: serialQueue });
+  }
+  if (token) cells.push({ label: "Booking token", value: safe(token), code: true });
+  const identityCard = cells.length
+    ? splitCard(
+        cells,
+        `Show this${token ? " token" : ""} at the salon counter${
+          serialNumber != null ? " - your serial is the order you will be called in for this service and counter" : ""
+        }.`,
+      )
+    : "";
 
-  const extraRows = `${
-    identity?.staffName
-      ? `<tr>
-          <td class="detail-label" style="padding: 5px 0;">Stylist</td>
-          <td class="detail-value" style="padding: 5px 0;">${identity.staffName}</td>
-        </tr>`
-      : ""
-  }${
-    identity?.counterName
-      ? `<tr>
-          <td class="detail-label" style="padding: 5px 0;">Counter</td>
-          <td class="detail-value" style="padding: 5px 0;">${identity.counterName}</td>
-        </tr>`
-      : ""
-  }`;
-
-  return `
-  <!DOCTYPE html>
-  <html>
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Booking Confirmation</title>
-    <style>
-      body {
-        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-        line-height: 1.6;
-        color: #333333;
-        background-color: #f4f7f6;
-        margin: 0;
-        padding: 0;
-      }
-      .container {
-        max-width: 600px;
-        margin: 40px auto;
-        background-color: #ffffff;
-        border-radius: 8px;
-        overflow: hidden;
-        box-shadow: 0 4px 15px rgba(0, 0, 0, 0.05);
-      }
-      .header {
-        background-color: #2c3e50;
-        color: #ffffff;
-        padding: 30px 20px;
-        text-align: center;
-      }
-      .header h1 {
-        margin: 0;
-        font-size: 24px;
-        font-weight: 600;
-        letter-spacing: 1px;
-      }
-      .content {
-        padding: 40px 30px;
-      }
-      .greeting {
-        font-size: 18px;
-        margin-bottom: 20px;
-      }
-      .booking-details {
-        background-color: #f8f9fa;
-        border-left: 4px solid #3498db;
-        padding: 20px;
-        margin: 25px 0;
-        border-radius: 0 4px 4px 0;
-      }
-      .detail-row {
-        display: flex;
-        margin-bottom: 10px;
-      }
-      .detail-label {
-        font-weight: 600;
-        width: 120px;
-        color: #555555;
-      }
-      .detail-value {
-        color: #222222;
-        font-weight: 500;
-      }
-      .footer {
-        text-align: center;
-        padding: 20px;
-        font-size: 14px;
-        color: #888888;
-        background-color: #fdfdfd;
-        border-top: 1px solid #eeeeee;
-      }
-      .button {
-        display: inline-block;
-        padding: 12px 24px;
-        background-color: #3498db;
-        color: #ffffff;
-        text-decoration: none;
-        border-radius: 4px;
-        font-weight: 600;
-        margin-top: 20px;
-      }
-      .token-card {
-        background-color: #2c3e50;
-        color: #ffffff;
-        border-radius: 6px;
-        padding: 20px 16px 12px;
-        margin: 25px 0;
-        text-align: center;
-      }
-      .token-label {
-        font-size: 11px;
-        letter-spacing: 1.5px;
-        text-transform: uppercase;
-        color: #a9b7c6;
-        margin-bottom: 6px;
-      }
-      .token-serial {
-        font-size: 30px;
-        font-weight: 700;
-        line-height: 1.1;
-        color: #ffffff;
-      }
-      .token-code {
-        font-family: 'Courier New', Courier, monospace;
-        font-size: 24px;
-        font-weight: 700;
-        letter-spacing: 3px;
-        line-height: 1.2;
-        color: #ffffff;
-      }
-      .token-hint {
-        font-size: 12px;
-        color: #a9b7c6;
-        margin: 14px 0 0;
-      }
-    </style>
-  </head>
-  <body>
-    <div class="container">
-      <div class="header">
-        <h1>Appointment Confirmed</h1>
-      </div>
-      <div class="content">
-        <div class="greeting">Hi ${customerName},</div>
-        <p>Your appointment at <strong>${salonName}</strong> has been confirmed. Here are your booking details:</p>
-
-        ${identityBlock}
-
-        <div class="booking-details">
-          <table style="width: 100%; border-collapse: collapse;">
-            ${
-              token
-                ? `<tr>
-              <td class="detail-label" style="padding: 5px 0;">Token</td>
-              <td class="detail-value" style="padding: 5px 0;">${token}</td>
-            </tr>`
-                : ""
-            }
-            ${
-              serialNumber != null
-                ? `<tr>
-              <td class="detail-label" style="padding: 5px 0;">Serial</td>
-              <td class="detail-value" style="padding: 5px 0;">#${serialNumber}</td>
-            </tr>`
-                : ""
-            }
-            <tr>
-              <td class="detail-label" style="padding: 5px 0;">Salon</td>
-              <td class="detail-value" style="padding: 5px 0;">${salonName}</td>
-            </tr>
-            <tr>
-              <td class="detail-label" style="padding: 5px 0;">Service</td>
-              <td class="detail-value" style="padding: 5px 0;">${serviceName}</td>
-            </tr>
-            <tr>
-              <td class="detail-label" style="padding: 5px 0;">Date</td>
-              <td class="detail-value" style="padding: 5px 0;">${date}</td>
-            </tr>
-            <tr>
-              <td class="detail-label" style="padding: 5px 0;">Time</td>
-              <td class="detail-value" style="padding: 5px 0;">${time}</td>
-            </tr>
-            ${extraRows}
-            <tr>
-              <td class="detail-label" style="padding: 5px 0;">Price</td>
-              <td class="detail-value" style="padding: 5px 0;">${price}</td>
-            </tr>
-          </table>
-        </div>
-
-        <p>We look forward to seeing you!</p>
-        <p>If you need to reschedule or cancel your appointment, please contact the salon or use our platform.</p>
-      </div>
-      <div class="footer">
-        <p>&copy; ${new Date().getFullYear()} ${SITE_NAME}. All rights reserved.</p>
-      </div>
-    </div>
-  </body>
-  </html>
-  `;
+  return emailLayout({
+    heading: "Your appointment is confirmed",
+    badge: { text: "Booking confirmed", tone: "success" },
+    preheader: `${salonName} · ${serviceName} on ${date} at ${time}${token ? ` · Token ${token}` : ""}`,
+    body: `${greeting(customerName)}
+      ${paragraph(`Your appointment at ${strong(safe(salonName))} is booked. Here is everything you need for your visit.`)}
+      ${identityCard}
+      ${detailsTable(
+        [
+          ["Salon", safe(salonName)],
+          ["Service", safe(serviceName)],
+          ["Date", safe(date)],
+          ["Time", safe(time)],
+          ["Stylist", safe(identity?.staffName)],
+          ["Counter", safe(identity?.counterName)],
+          ["Price", safe(price), { strong: true }],
+        ],
+        { title: "Booking details" },
+      )}
+      ${button(siteLink(BOOKINGS_PATH), "View my booking")}
+      ${callout(
+        "Need to change plans? Reschedule or cancel from <strong>My bookings</strong>, or contact the salon, so they can offer the time to someone else.",
+        "neutral",
+      )}
+      ${paragraph("We look forward to seeing you!")}`,
+    footerNote: `You are receiving this because you booked an appointment on ${SITE_NAME}.`,
+  });
 };
 
-const baseLayout = (
-  heading: string,
-  body: string,
-  ctaLabel: string,
-  ctaUrl: string,
-  footerNote: string
-) => `
-  <!DOCTYPE html>
-  <html>
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>${heading}</title>
-    <style>
-      body {
-        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-        line-height: 1.6;
-        color: #333333;
-        background-color: #f4f7f6;
-        margin: 0;
-        padding: 0;
-      }
-      .container {
-        max-width: 600px;
-        margin: 40px auto;
-        background-color: #ffffff;
-        border-radius: 8px;
-        overflow: hidden;
-        box-shadow: 0 4px 15px rgba(0, 0, 0, 0.05);
-      }
-      .header {
-        background-color: #2c3e50;
-        color: #ffffff;
-        padding: 30px 20px;
-        text-align: center;
-      }
-      .header h1 {
-        margin: 0;
-        font-size: 24px;
-        font-weight: 600;
-        letter-spacing: 1px;
-      }
-      .content {
-        padding: 40px 30px;
-      }
-      .button {
-        display: inline-block;
-        padding: 12px 24px;
-        background-color: #3498db;
-        color: #ffffff;
-        text-decoration: none;
-        border-radius: 4px;
-        font-weight: 600;
-        margin: 20px 0;
-      }
-      .fallback {
-        word-break: break-all;
-        font-size: 13px;
-        color: #555555;
-        background-color: #f8f9fa;
-        border-left: 4px solid #3498db;
-        padding: 12px 16px;
-        border-radius: 0 4px 4px 0;
-      }
-      .footer {
-        text-align: center;
-        padding: 20px;
-        font-size: 14px;
-        color: #888888;
-        background-color: #fdfdfd;
-        border-top: 1px solid #eeeeee;
-      }
-    </style>
-  </head>
-  <body>
-    <div class="container">
-      <div class="header">
-        <h1>${heading}</h1>
-      </div>
-      <div class="content">
-        ${body}
-        <p style="text-align:center;">
-          <a class="button" href="${ctaUrl}">${ctaLabel}</a>
-        </p>
-        <p style="font-size:14px;color:#555555;">
-          If the button does not work, copy and paste this link into your browser:
-        </p>
-        <p class="fallback">${ctaUrl}</p>
-      </div>
-      <div class="footer">
-        ${footerNote}
-      </div>
-    </div>
-  </body>
-  </html>
-`;
-
-export const getPasswordResetTemplate = (
-  userName: string,
-  resetUrl: string,
-  expiresInMinutes: number
-) =>
-  baseLayout(
-    "Reset Your Password",
-    `
-      <p style="font-size:18px;">Hi ${userName},</p>
-      <p>We received a request to reset the password for your ${SITE_NAME} account.
-      Click the button below to choose a new one.</p>
-      <p><strong>This link expires in ${expiresInMinutes} minutes and can only be used once.</strong></p>
-    `,
-    "Reset Password",
-    resetUrl,
-    "If you did not request a password reset, you can safely ignore this email — your password will not change."
-  );
+/**
+ * Tells a salon owner that a customer has just booked. Laid out for the
+ * counter: the serial and token are what the customer will give on arrival,
+ * and the amount due is what is left to collect once the deposit is counted.
+ */
+export const getNewBookingOwnerTemplate = (booking: {
+  ownerName: string;
+  salonName: string;
+  customerName: string;
+  serviceName: string;
+  counterName?: string | null;
+  serialNumber?: number | null;
+  token?: string | null;
+  date: string;
+  time: string;
+  dueAtCounter: string;
+}) =>
+  emailLayout({
+    heading: "You have a new booking",
+    badge: { text: "New booking", tone: "brand" },
+    preheader: `${booking.customerName} booked ${booking.serviceName} on ${booking.date} at ${booking.time}.`,
+    body: `${greeting(booking.ownerName)}
+      ${paragraph(
+        `${strong(safe(booking.customerName))} has booked ${strong(safe(booking.serviceName))} at ${safe(booking.salonName)}.`,
+      )}
+      ${splitCard([
+        { label: "Serial", value: booking.serialNumber ? `#${booking.serialNumber}` : "&mdash;" },
+        { label: "Token", value: booking.token ? safe(booking.token) : "&mdash;", code: !!booking.token },
+      ])}
+      ${detailsTable(
+        [
+          ["Customer", safe(booking.customerName)],
+          ["Service", safe(booking.serviceName)],
+          ["Counter", booking.counterName ? safe(booking.counterName) : "&mdash;"],
+          ["Date", safe(booking.date)],
+          ["Time", safe(booking.time)],
+          ["Due at the counter", safe(booking.dueAtCounter), { strong: true }],
+        ],
+        { title: "Booking details" },
+      )}
+      ${button(siteLink(CALENDAR_PATH), "Open calendar")}`,
+    footerNote: `You get these because booking emails are on for ${safe(
+      booking.salonName,
+    )}. Change it in Settings &rarr; Notifications.`,
+  });
 
 /**
- * The 6-digit code for sign-up and for a new email address. Same look as the other account emails, but with no
- * link or button at all: the code is typed into the page that asked for it, and
- * a mail that only ever carries a code gives a phisher nothing to imitate.
- * Tables and inline styles only, so clients that strip <style> render it too.
+ * The 24-hour and 2-hour booking reminders. Everything the customer needs at
+ * the counter (token, serial, what is left to pay) plus the one thing that
+ * costs money if they forget it: when free cancellation closes.
  */
-export const getOtpEmailTemplate = (
-  userName: string,
-  code: string,
-  expiresInMinutes: number
-) => `
-  <!DOCTYPE html>
-  <html>
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Your verification code</title>
-  </head>
-  <body style="margin:0;padding:0;background-color:#f4f7f6;font-family:'Segoe UI',Tahoma,Geneva,Verdana,sans-serif;line-height:1.6;color:#333333;">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f4f7f6;">
-      <tr>
-        <td align="center" style="padding:40px 12px;">
-          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background-color:#ffffff;border-radius:8px;overflow:hidden;box-shadow:0 4px 15px rgba(0,0,0,0.05);">
-            <tr>
-              <td align="center" style="background-color:#2c3e50;color:#ffffff;padding:30px 20px;">
-                <h1 style="margin:0;font-size:24px;font-weight:600;letter-spacing:1px;color:#ffffff;">Your verification code</h1>
-              </td>
-            </tr>
-            <tr>
-              <td style="padding:40px 30px;">
-                <p style="margin:0 0 16px;font-size:18px;">Hi ${escapeHtml(userName)},</p>
-                <p style="margin:0 0 24px;">Enter this code on ${SITE_NAME} to confirm your email address:</p>
-                <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:0 auto 24px;">
-                  <tr>
-                    <td align="center" style="background-color:#f8f9fa;border:1px solid #e1e5e8;border-radius:6px;padding:16px 28px;font-family:'Courier New',Courier,monospace;font-size:34px;font-weight:700;letter-spacing:10px;color:#2c3e50;">${code}</td>
-                  </tr>
-                </table>
-                <p style="margin:0 0 12px;"><strong>It expires in ${expiresInMinutes} minutes.</strong></p>
-                <p style="margin:0;">Never share this code. ${SITE_NAME} will never ask you for it.</p>
-              </td>
-            </tr>
-            <tr>
-              <td align="center" style="padding:20px;font-size:14px;color:#888888;background-color:#fdfdfd;border-top:1px solid #eeeeee;">
-                Didn't try to sign up? You can ignore this email.
-              </td>
-            </tr>
-          </table>
-        </td>
-      </tr>
-    </table>
-  </body>
-  </html>
-`;
+export const getBookingReminderTemplate = (reminder: {
+  customerName: string;
+  when: "tomorrow" | "in 2 hours";
+  salonName: string;
+  salonAddress: string;
+  salonPhone: string;
+  serviceName: string;
+  date: string;
+  time: string;
+  token: string | null;
+  serialNumber: number | null;
+  dueAtSalon: string;
+  /** Sentence about the cancellation deadline, already worded (may hold <strong>). */
+  cancellation: string;
+  manageUrl: string;
+}) =>
+  emailLayout({
+    heading: reminder.when === "tomorrow" ? "Your appointment is tomorrow" : "Your appointment is in 2 hours",
+    badge: { text: "Reminder", tone: "info" },
+    preheader: `${reminder.serviceName} at ${reminder.salonName}, ${reminder.date} at ${reminder.time}.`,
+    body: `${greeting(reminder.customerName)}
+      ${paragraph(
+        `A quick reminder of your ${strong(safe(reminder.serviceName))} at ${strong(safe(reminder.salonName))}, ${reminder.when}.`,
+      )}
+      ${
+        reminder.token
+          ? codeCard({ label: "Booking token", code: reminder.token, note: "Show it at the counter when you arrive.", size: "md" })
+          : ""
+      }
+      ${detailsTable(
+        [
+          ["Date", safe(reminder.date)],
+          ["Time", safe(reminder.time)],
+          ["Serial", reminder.serialNumber ? `#${reminder.serialNumber}` : ""],
+          ["Pay at the salon", safe(reminder.dueAtSalon), { strong: true }],
+          ["Address", safe(reminder.salonAddress)],
+          ["Phone", safe(reminder.salonPhone)],
+        ],
+        { title: "Appointment" },
+      )}
+      ${callout(reminder.cancellation, "warning", "Cancellation")}
+      ${button(reminder.manageUrl, "Manage booking")}`,
+    footerNote: `You are receiving this because you have an upcoming booking on ${SITE_NAME}.`,
+  });
 
-const moneyLayout = (heading: string, body: string) => `
-  <!DOCTYPE html>
-  <html>
-  <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
-  <body style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; line-height: 1.6; color: #333333; background-color: #f4f7f6; margin: 0; padding: 0;">
-    <div style="max-width: 600px; margin: 40px auto; background-color: #ffffff; border-radius: 8px; overflow: hidden; box-shadow: 0 4px 15px rgba(0,0,0,0.05);">
-      <div style="background-color: #2c3e50; color: #ffffff; padding: 30px 20px; text-align: center;">
-        <h1 style="margin: 0; font-size: 22px;">${heading}</h1>
-      </div>
-      <div style="padding: 30px 25px;">${body}</div>
-      <div style="background-color: #f4f7f6; padding: 18px; text-align: center; font-size: 12px; color: #7f8c8d;">
-        ${SITE_NAME}
-      </div>
-    </div>
-  </body>
-  </html>
-`;
+/** The salon moved a customer's booking to another time. Deposit and price stay. */
+export const getBookingRescheduledTemplate = (notice: {
+  name: string;
+  salonName: string;
+  serviceName: string;
+  token: string | null;
+  from: string;
+  to: string;
+  contactUrl: string;
+}) =>
+  emailLayout({
+    heading: `Your booking moved to ${escapeHtml(notice.to)}`,
+    badge: { text: "Rescheduled", tone: "info" },
+    preheader: `${notice.salonName} moved your ${notice.serviceName} to ${notice.to}.`,
+    body: `${greeting(notice.name)}
+      ${paragraph(
+        `${strong(safe(notice.salonName))} moved your booking${
+          notice.token ? ` ${strong(safe(notice.token))}` : ""
+        } for ${safe(notice.serviceName)}.`,
+      )}
+      ${detailsTable([
+        ["Was", `<span style="text-decoration:line-through;color:#66635a;">${safe(notice.from)}</span>`],
+        ["Now", safe(notice.to), { strong: true }],
+      ])}
+      ${paragraph(
+        "Your deposit and price are unchanged. If the new time does not suit you, contact the salon or cancel from your bookings.",
+      )}
+      ${button(siteLink(BOOKINGS_PATH), "View my bookings")}
+      ${contactLine(notice.contactUrl)}`,
+  });
+
+/** An admin cancelled a booking on the customer's behalf. Sent to the customer and the salon. */
+export const getBookingCancelledByAdminTemplate = (notice: {
+  audience: "customer" | "salon";
+  name: string;
+  salonName: string;
+  serviceName: string;
+  when: string;
+  token: string | null;
+  reason: string;
+  refund: string | null;
+  contactUrl: string;
+}) =>
+  emailLayout({
+    heading: "Booking cancelled",
+    badge: { text: "Cancelled", tone: "danger" },
+    preheader: `${notice.serviceName} at ${notice.salonName} on ${notice.when} was cancelled.`,
+    body: `${greeting(notice.name)}
+      ${paragraph(
+        `${SITE_NAME} cancelled ${notice.audience === "customer" ? "your" : "a"} booking${
+          notice.token ? ` ${strong(safe(notice.token))}` : ""
+        } for ${safe(notice.serviceName)} at ${safe(notice.salonName)} on ${safe(notice.when)}${
+          notice.audience === "customer" ? "" : " on the customer's behalf"
+        }.`,
+      )}
+      ${reasonBox(notice.reason)}
+      ${
+        notice.audience === "customer"
+          ? notice.refund
+            ? amountCard("Returned to your wallet", safe(notice.refund), { tone: "success", note: "Your full deposit is back." })
+            : ""
+          : paragraph("The slot is open again. Nothing is deducted from your earnings.")
+      }
+      ${contactLine(notice.contactUrl)}`,
+  });
+
+/* ---------------------------------------------------------------- account */
+
+export const getPasswordResetTemplate = (userName: string, resetUrl: string, expiresInMinutes: number) =>
+  emailLayout({
+    heading: "Reset your password",
+    badge: { text: "Account security", tone: "info" },
+    preheader: `Choose a new password for your ${SITE_NAME} account. The link expires in ${expiresInMinutes} minutes.`,
+    body: `${greeting(userName)}
+      ${paragraph(
+        `We received a request to reset the password for your ${SITE_NAME} account. Click the button below to choose a new one.`,
+      )}
+      ${button(resetUrl, "Reset password")}
+      ${callout(
+        `This link expires in <strong>${expiresInMinutes} minutes</strong> and can only be used once.`,
+        "warning",
+      )}
+      ${fallbackLink(resetUrl)}`,
+    footerNote:
+      "Didn't ask for this? You can safely ignore this email - your password will not change.",
+  });
+
+/**
+ * The 6-digit code for sign-up and for a new email address. No link or button
+ * at all (`links: false`): the code is typed into the page that asked for it,
+ * and a mail that only ever carries a code gives a phisher nothing to imitate.
+ *
+ * Copying: an email cannot run a script, so a "Copy" button of our own is not
+ * possible. What makes copying easy is the shape of the mail - the code in the
+ * subject (set by the caller), the preheader and one unbroken run of digits
+ * next to the words "verification code" is what Gmail looks for to show its
+ * own "Copy code" button, and what Apple Mail uses for AutoFill. The code is
+ * also `user-select: all`, so one tap or double-click selects all of it.
+ */
+export const getOtpEmailTemplate = (userName: string, code: string, expiresInMinutes: number) =>
+  emailLayout({
+    heading: "Your verification code",
+    preheader: `Your ${SITE_NAME} verification code is ${code}. It expires in ${expiresInMinutes} minutes.`,
+    links: false,
+    body: `${greeting(userName)}
+      ${paragraph(`Use this verification code to confirm your email address on ${SITE_NAME}:`)}
+      ${codeCard({
+        label: "Verification code",
+        code,
+        note: "Tap and hold or double-click the code to copy it.",
+      })}
+      ${paragraph(`This code expires in ${strong(`${expiresInMinutes} minutes`)} and works once.`, { align: "center" })}
+      ${callout(
+        `Never share this code with anyone. ${SITE_NAME} will never ask you for it by phone, chat or email.`,
+        "neutral",
+        "Keep this code private",
+      )}`,
+    footerNote:
+      "Didn't try to sign up or change your email? You can ignore this email - nothing changes without the code.",
+  });
+
+/**
+ * Sent to the address an account just moved away from. If the owner did not
+ * make the change, this is the only warning they get - the new address now
+ * receives every password reset, so it has to reach the old inbox.
+ */
+export const getEmailChangedNoticeTemplate = (userName: string, newEmail: string) =>
+  emailLayout({
+    heading: "Your email address was changed",
+    badge: { text: "Security notice", tone: "warning" },
+    preheader: `The email on your ${SITE_NAME} account is now ${newEmail}.`,
+    body: `${greeting(userName)}
+      ${paragraph(`The email address on your ${SITE_NAME} account was just changed.`)}
+      ${detailsTable([["New email address", safe(newEmail), { strong: true }]])}
+      ${paragraph(
+        "From now on, sign in with the new address. Booking confirmations, receipts and password reset links will be sent there instead of here.",
+      )}
+      ${callout(
+        `If you did not make this change, ${textLink(siteLink("/contact"), "contact support")} straight away - someone may have access to your account.`,
+        "danger",
+        "Wasn't you?",
+      )}`,
+    footerNote: `This security notice was sent to the previous email address on your ${SITE_NAME} account.`,
+  });
+
+/**
+ * Sent when a Google account is linked to an existing, verified account. From
+ * then on that Google login opens this account, so the owner has to hear of it.
+ */
+export const getGoogleLinkedNoticeTemplate = (userName: string) =>
+  emailLayout({
+    heading: "Google sign-in was added",
+    badge: { text: "Security notice", tone: "info" },
+    preheader: `You can now sign in to ${SITE_NAME} with Google.`,
+    body: `${greeting(userName)}
+      ${paragraph(
+        `Google sign-in was added to your ${SITE_NAME} account. You can now sign in with Google as well as with your password.`,
+      )}
+      ${callout(
+        `If this wasn't you, ${textLink(siteLink("/forgot-password"), "reset your password")} and ${textLink(
+          siteLink("/contact"),
+          "contact support",
+        )}.`,
+        "danger",
+        "Wasn't you?",
+      )}`,
+    footerNote: `This security notice was sent to the email address on your ${SITE_NAME} account.`,
+  });
+
+export const getAccountSuspendedTemplate = (notice: {
+  name: string;
+  reason: string;
+  until?: Date | null;
+  contactUrl: string;
+}) =>
+  emailLayout({
+    heading: `Your ${SITE_NAME} account is suspended`,
+    badge: { text: "Account suspended", tone: "warning" },
+    preheader: `Your ${SITE_NAME} account is suspended${notice.until ? ` until ${notice.until.toUTCString()}` : ""}.`,
+    body: `${greeting(notice.name)}
+      ${paragraph(
+        `We have suspended your ${SITE_NAME} account${
+          notice.until ? ` until ${strong(notice.until.toUTCString())}` : ""
+        }. While it is suspended you cannot sign in or book.`,
+      )}
+      ${reasonBox(notice.reason, "warning")}
+      ${notice.until ? paragraph("Your account reactivates on its own when the suspension ends.") : ""}
+      ${contactLine(notice.contactUrl)}`,
+  });
+
+export const getAccountBlockedTemplate = (notice: { name: string; reason: string; contactUrl: string }) =>
+  emailLayout({
+    heading: `Your ${SITE_NAME} account is blocked`,
+    badge: { text: "Account blocked", tone: "danger" },
+    preheader: `Your ${SITE_NAME} account has been blocked.`,
+    body: `${greeting(notice.name)}
+      ${paragraph(`We have blocked your ${SITE_NAME} account. You can no longer sign in or book.`)}
+      ${reasonBox(notice.reason, "danger")}
+      ${contactLine(notice.contactUrl)}`,
+  });
+
+export const getAccountReactivatedTemplate = (notice: { name: string; signInUrl: string }) =>
+  emailLayout({
+    heading: `Your ${SITE_NAME} account is active again`,
+    badge: { text: "Account active", tone: "success" },
+    preheader: "You can sign in and book as usual.",
+    body: `${greeting(notice.name)}
+      ${paragraph(`Good news - your ${SITE_NAME} account is active again. You can sign in and book as usual.`)}
+      ${button(notice.signInUrl, "Sign in")}`,
+  });
+
+/** To a customer or owner when support starts a read-only "View as" of their account. */
+export const getImpersonationNoticeTemplate = (notice: { name: string; minutes: number; contactUrl: string }) =>
+  emailLayout({
+    heading: `${SITE_NAME} support viewed your account`,
+    badge: { text: "Support access", tone: "info" },
+    preheader: "A read-only view of your account was opened to help with a request.",
+    body: `${greeting(notice.name)}
+      ${paragraph(
+        `A member of the ${SITE_NAME} support team opened a read-only view of your account to help with a request.`,
+      )}
+      ${callout(
+        `The view lasts at most <strong>${notice.minutes} minutes</strong> and cannot change, book, cancel or pay for anything.`,
+        "info",
+      )}
+      ${paragraph(`If you did not ask us for help, ${textLink(notice.contactUrl, "contact us")}.`, { muted: true, small: true })}`,
+  });
+
+/* ------------------------------------------------------------ wallet money */
 
 /**
  * The top-up receipt. This is the customer's proof of payment, so every field
@@ -469,82 +470,96 @@ export const getWalletTopupInvoiceTemplate = (invoice: {
     timeStyle: "short",
   });
 
-  const row = (label: string, value: string, mono = false) => `
-    <tr>
-      <td style="padding:10px 0;color:#7f8c8d;font-size:13px;border-bottom:1px solid #eef1f3;">${label}</td>
-      <td style="padding:10px 0;text-align:right;font-size:13px;color:#2c3e50;border-bottom:1px solid #eef1f3;${
-        mono ? "font-family:'Courier New',monospace;word-break:break-all;" : ""
-      }">${value}</td>
-    </tr>`;
-
-  return moneyLayout(
-    "Payment receipt",
-    `<p>Hi ${invoice.customerName},</p>
-     <p>We have received your payment. <strong>${invoice.amount}</strong> has been added to your wallet.</p>
-
-     <div style="background:#f8f9fa;border:1px solid #e8ecef;border-radius:6px;padding:18px 20px;margin:22px 0;">
-       <p style="margin:0 0 6px;font-size:12px;letter-spacing:1px;text-transform:uppercase;color:#7f8c8d;">Amount paid</p>
-       <p style="margin:0;font-size:28px;font-weight:bold;color:#27ae60;">${invoice.amount}</p>
-     </div>
-
-     <table style="width:100%;border-collapse:collapse;border-top:1px solid #eef1f3;">
-       ${row("Transaction ID", invoice.transactionId, true)}
-       ${row("Gateway reference", invoice.gatewayRef || "&mdash;", true)}
-       ${row("Payment method", invoice.method)}
-       ${row("Paid via", invoice.provider)}
-       ${row("Date", paidAt)}
-       ${row("Status", '<span style="color:#27ae60;font-weight:bold;">PAID</span>')}
-       ${row("Available balance", `<strong>${invoice.availableBalance}</strong>`)}
-     </table>
-
-     <p style="color:#7f8c8d;font-size:13px;margin-top:22px;">Keep the transaction ID &mdash; it is what support needs to trace this payment. Your balance is used to hold booking deposits; nothing is charged until you complete or miss an appointment.</p>`
-  );
+  return emailLayout({
+    heading: "Payment receipt",
+    badge: { text: "Payment received", tone: "success" },
+    preheader: `${invoice.amount} was added to your ${SITE_NAME} wallet. Transaction ${invoice.transactionId}.`,
+    body: `${greeting(invoice.customerName)}
+      ${paragraph(`Thank you - we have received your payment and added it to your ${SITE_NAME} wallet.`)}
+      ${amountCard("Amount paid", safe(invoice.amount), { tone: "success", note: safe(paidAt) })}
+      ${detailsTable(
+        [
+          ["Transaction ID", safe(invoice.transactionId), { mono: true }],
+          ["Gateway reference", invoice.gatewayRef ? safe(invoice.gatewayRef) : "&mdash;", { mono: true }],
+          ["Payment method", safe(invoice.method)],
+          ["Paid via", safe(invoice.provider)],
+          ["Date", safe(paidAt)],
+          ["Status", badge("Paid", "success")],
+          ["Available balance", safe(invoice.availableBalance), { strong: true }],
+        ],
+        { title: "Transaction details" },
+      )}
+      ${button(siteLink(WALLET_PATH), "View my wallet")}
+      ${callout(
+        "Keep the transaction ID - it is what support needs to trace this payment. Your balance is used to hold booking deposits; nothing is charged until you complete or miss an appointment.",
+        "neutral",
+      )}`,
+    footerNote: `This is your receipt for a payment made on ${SITE_NAME}. Please keep it for your records.`,
+  });
 };
 
-export const getDepositReleasedTemplate = (
-  customerName: string,
-  amount: string,
-  salonName: string
-) =>
-  moneyLayout(
-    "Deposit returned",
-    `<p>Hi ${customerName},</p>
-     <p><strong>${amount}</strong> has been returned to your wallet for your cancelled booking at ${salonName}.</p>
-     <p style="color:#7f8c8d;font-size:13px;">It is available to spend straight away.</p>`
-  );
+export const getDepositReleasedTemplate = (customerName: string, amount: string, salonName: string) =>
+  emailLayout({
+    heading: "Your deposit has been returned",
+    badge: { text: "Refund", tone: "success" },
+    preheader: `${amount} is back in your wallet.`,
+    body: `${greeting(customerName)}
+      ${paragraph(`Your deposit for the cancelled booking at ${strong(safe(salonName))} has been returned to your wallet.`)}
+      ${amountCard("Returned to your wallet", safe(amount), { tone: "success", note: "Available to spend straight away." })}
+      ${button(siteLink(WALLET_PATH), "View my wallet")}`,
+  });
 
-export const getDepositForfeitedTemplate = (
-  customerName: string,
-  amount: string,
-  salonName: string
-) =>
-  moneyLayout(
-    "Deposit forfeited",
-    `<p>Hi ${customerName},</p>
-     <p>Your booking at ${salonName} was marked as a no-show, and the <strong>${amount}</strong> deposit has been forfeited.</p>
-     <p>Think this is wrong? You can appeal within <strong>48 hours</strong> from your bookings page and an admin will review it.</p>`
-  );
+export const getDepositForfeitedTemplate = (customerName: string, amount: string, salonName: string) =>
+  emailLayout({
+    heading: "Your deposit was forfeited",
+    badge: { text: "No-show", tone: "warning" },
+    preheader: `Your booking at ${salonName} was marked as a no-show.`,
+    body: `${greeting(customerName)}
+      ${paragraph(
+        `Your booking at ${strong(safe(salonName))} was marked as a no-show, so the deposit has been forfeited.`,
+      )}
+      ${amountCard("Deposit forfeited", safe(amount), { tone: "danger" })}
+      ${callout(
+        "Think this is wrong? You can appeal within <strong>48 hours</strong> from your bookings page and an admin will review it.",
+        "info",
+        "You can appeal",
+      )}
+      ${button(siteLink(BOOKINGS_PATH), "Go to my bookings")}`,
+  });
 
-/** A no-show appeal (or an admin's reversal) was decided. `note` is escaped here. */
+/** A no-show appeal (or an admin's reversal) was decided. */
 export const getAppealResolvedTemplate = (
   customerName: string,
   salonName: string,
   outcome: { approve: boolean; amount: string; refunded: boolean; note?: string }
 ) =>
-  moneyLayout(
-    outcome.approve ? "Appeal upheld" : "Appeal not upheld",
-    outcome.approve
-      ? `<p>Hi ${escapeHtml(customerName)},</p>
-     <p>We reviewed the no-show on your booking at ${escapeHtml(salonName)} and reversed it.${
-       outcome.refunded ? ` <strong>${outcome.amount}</strong> has been returned to your wallet.` : ""
-     }</p>
-     <p style="color:#7f8c8d;font-size:13px;">Sorry for the trouble.</p>`
-      : `<p>Hi ${escapeHtml(customerName)},</p>
-     <p>We reviewed your appeal about the no-show at ${escapeHtml(salonName)}, and the no-show stands, so the deposit stays forfeited.</p>${
-       outcome.note ? `<p><strong>Our note:</strong> ${escapeHtml(outcome.note)}</p>` : ""
-     }
-     <p style="color:#7f8c8d;font-size:13px;">If something is still not right, reply to this email.</p>`
-  );
+  outcome.approve
+    ? emailLayout({
+        heading: "Your appeal was upheld",
+        badge: { text: "Appeal upheld", tone: "success" },
+        preheader: `We reversed the no-show at ${salonName}.`,
+        body: `${greeting(customerName)}
+          ${paragraph(`We reviewed the no-show on your booking at ${strong(safe(salonName))} and reversed it.`)}
+          ${
+            outcome.refunded
+              ? amountCard("Returned to your wallet", safe(outcome.amount), { tone: "success" })
+              : ""
+          }
+          ${paragraph("Sorry for the trouble.", { muted: true })}`,
+      })
+    : emailLayout({
+        heading: "Your appeal was not upheld",
+        badge: { text: "Appeal reviewed", tone: "warning" },
+        preheader: `The no-show at ${salonName} stands.`,
+        body: `${greeting(customerName)}
+          ${paragraph(
+            `We reviewed your appeal about the no-show at ${strong(safe(salonName))}. The no-show stands, so the deposit stays forfeited.`,
+          )}
+          ${reasonBox(outcome.note, "neutral", "Our note")}
+          ${paragraph("If something is still not right, reply to this email.", { muted: true, small: true })}`,
+      });
+
+/* ------------------------------------------------------------ owner money */
 
 /** A payout to a salon was sent (PAID) or bounced (FAILED). */
 export const getPayoutUpdateTemplate = (
@@ -561,28 +576,46 @@ export const getPayoutUpdateTemplate = (
     /** The owner's payout settings page, linked from a failure. */
     settingsUrl?: string;
   }
-) =>
-  moneyLayout(
-    payout.paid ? "Payout sent" : "Payout failed",
-    payout.paid
-      ? `<p>Hi ${escapeHtml(ownerName)},</p>
-     <p><strong>${payout.amount}</strong> sent to ${
-       payout.destination
-         ? escapeHtml(payout.destination)
-         : `${escapeHtml(salonName)}${payout.method ? ` by ${escapeHtml(payout.method === "BKASH" ? "bKash" : "bank transfer")}` : ""}`
-     }${payout.reference ? `, reference <strong>${escapeHtml(payout.reference)}</strong>` : ""}.</p>
-     <p style="color:#7f8c8d;font-size:13px;">The bookings behind it are on your Earnings page.</p>`
-      : `<p>Hi ${escapeHtml(ownerName)},</p>
-     <p>Our transfer of <strong>${payout.amount}</strong> to ${escapeHtml(payout.destination ?? salonName)} did not go through.${
-       payout.failureReason ? ` Reason: ${escapeHtml(payout.failureReason)}.` : ""
-     }</p>
-     <p>Nothing is lost: the money is back in your balance and will be sent with your next payout.</p>
-     <p>${
-       payout.settingsUrl
-         ? `<a href="${escapeHtml(payout.settingsUrl)}">Fix your payout account</a> if its details are wrong.`
-         : "Please check your payout details."
-     }</p>`
-  );
+) => {
+  const method = payout.method ? (payout.method === "BKASH" ? "bKash" : "Bank transfer") : "";
+  return payout.paid
+    ? emailLayout({
+        heading: "Your payout is on its way",
+        badge: { text: "Payout sent", tone: "success" },
+        preheader: `${payout.amount} was sent${payout.destination ? ` to ${payout.destination}` : ""}.`,
+        body: `${greeting(ownerName)}
+          ${paragraph("We have sent your payout.")}
+          ${amountCard("Amount sent", safe(payout.amount), { tone: "success" })}
+          ${detailsTable([
+            ["Sent to", safe(payout.destination ?? salonName)],
+            ["Method", safe(method)],
+            ["Reference", payout.reference ? safe(payout.reference) : "", { mono: true }],
+          ])}
+          ${paragraph("The bookings behind it are on your Earnings page.", { muted: true, small: true })}`,
+      })
+    : emailLayout({
+        heading: "Your payout did not go through",
+        badge: { text: "Payout failed", tone: "danger" },
+        preheader: `Our transfer of ${payout.amount} did not go through. The money is back in your balance.`,
+        body: `${greeting(ownerName)}
+          ${paragraph(
+            `Our transfer of ${strong(safe(payout.amount))} to ${safe(payout.destination ?? salonName)} did not go through.`,
+          )}
+          ${reasonBox(payout.failureReason, "danger")}
+          ${callout(
+            "Nothing is lost: the money is back in your balance and will be sent with your next payout.",
+            "info",
+          )}
+          ${
+            payout.settingsUrl
+              ? `${paragraph("If your payout account details are wrong, please fix them.")}${button(
+                  payout.settingsUrl,
+                  "Fix payout account",
+                )}`
+              : paragraph("Please check your payout details.")
+          }`,
+      });
+};
 
 /** The weekly batch raised a payout for this business. */
 export const getPayoutPreparedTemplate = (notice: {
@@ -591,14 +624,19 @@ export const getPayoutPreparedTemplate = (notice: {
   destination: string | null;
   expectedBy: string;
 }) =>
-  moneyLayout(
-    "Your payout is being prepared",
-    `<p>Hi ${escapeHtml(notice.ownerName)},</p>
-     <p>A payout of <strong>${escapeHtml(notice.amount)}</strong> is being prepared${
-       notice.destination ? ` for ${escapeHtml(notice.destination)}` : ""
-     }, expected by <strong>${escapeHtml(notice.expectedBy)}</strong>.</p>
-     <p style="color:#7f8c8d;font-size:13px;">We email you again with the transfer reference once it is sent.</p>`
-  );
+  emailLayout({
+    heading: "Your payout is being prepared",
+    badge: { text: "Payout in progress", tone: "info" },
+    preheader: `${notice.amount} expected by ${notice.expectedBy}.`,
+    body: `${greeting(notice.ownerName)}
+      ${paragraph("Your weekly payout is being prepared.")}
+      ${amountCard("Payout amount", safe(notice.amount))}
+      ${detailsTable([
+        ["Sending to", safe(notice.destination)],
+        ["Expected by", safe(notice.expectedBy), { strong: true }],
+      ])}
+      ${paragraph("We will email you again with the transfer reference once it is sent.", { muted: true, small: true })}`,
+  });
 
 /** The weekly batch's summary for Finance. */
 export const getPayoutBatchSummaryTemplate = (summary: {
@@ -608,16 +646,23 @@ export const getPayoutBatchSummaryTemplate = (summary: {
   skipped: { reason: string; count: number }[];
   url: string;
 }) =>
-  moneyLayout(
-    "Weekly payouts raised",
-    `<p>The payout batch for the week of <strong>${escapeHtml(summary.week)}</strong> ran.</p>
-     <p><strong>${summary.count}</strong> payout(s), <strong>${escapeHtml(summary.total)}</strong> in total, are waiting for approval.</p>${
-       summary.skipped.length
-         ? `<p>Skipped:</p><ul>${summary.skipped.map((s) => `<li>${escapeHtml(s.reason)}: ${s.count}</li>`).join("")}</ul>`
-         : ""
-     }
-     <p><a href="${escapeHtml(summary.url)}">Open payouts</a></p>`
-  );
+  emailLayout({
+    heading: "Weekly payouts raised",
+    badge: { text: "Finance", tone: "brand" },
+    preheader: `${summary.count} payout(s), ${summary.total} in total, waiting for approval.`,
+    body: `${paragraph(`The payout batch for the week of ${strong(safe(summary.week))} ran.`)}
+      ${detailsTable([
+        ["Payouts raised", String(summary.count)],
+        ["Total", safe(summary.total), { strong: true }],
+        ["Status", badge("Waiting for approval", "warning")],
+      ])}
+      ${
+        summary.skipped.length
+          ? `${subheading("Skipped")}${detailsTable(summary.skipped.map((s) => [s.reason, String(s.count)] as DetailRow))}`
+          : ""
+      }
+      ${button(summary.url, "Open payouts")}`,
+  });
 
 /**
  * Sent to the owner's sign-in email and the business email when a payout
@@ -630,17 +675,27 @@ export const getPayoutAccountAddedTemplate = (notice: {
   cooldownHours: number | null;
   contactUrl: string;
 }) =>
-  moneyLayout(
-    "A payout account was added",
-    `<p>Hi ${escapeHtml(notice.ownerName)},</p>
-     <p>A new payout account was added to your ${SITE_NAME} business: <strong>${escapeHtml(notice.account)}</strong>.</p>
-     <p>Our finance team checks every new account before money is sent to it.${
-       notice.cooldownHours
-         ? ` Payouts keep going to your current account for at least ${notice.cooldownHours} hours.`
-         : ""
-     }</p>
-     <p style="color:#c0392b;font-size:13px;">If this wasn't you, <a href="${escapeHtml(notice.contactUrl)}">contact us</a> straight away and change your password - someone may be trying to redirect your payouts.</p>`
-  );
+  emailLayout({
+    heading: "A payout account was added",
+    badge: { text: "Security notice", tone: "warning" },
+    preheader: `${notice.account} was added to your ${SITE_NAME} business.`,
+    body: `${greeting(notice.ownerName)}
+      ${paragraph(`A new payout account was added to your ${SITE_NAME} business.`)}
+      ${detailsTable([["New payout account", safe(notice.account), { strong: true }]])}
+      ${paragraph(
+        `Our finance team checks every new account before money is sent to it.${
+          notice.cooldownHours
+            ? ` Payouts keep going to your current account for at least ${notice.cooldownHours} hours.`
+            : ""
+        }`,
+      )}
+      ${callout(
+        `If this wasn't you, ${textLink(notice.contactUrl, "contact us")} straight away and change your password - someone may be trying to redirect your payouts.`,
+        "danger",
+        "Wasn't you?",
+      )}`,
+    footerNote: "This security notice goes to every email address on your business.",
+  });
 
 /** Finance verified or rejected a payout account. */
 export const getPayoutAccountDecisionTemplate = (notice: {
@@ -650,16 +705,24 @@ export const getPayoutAccountDecisionTemplate = (notice: {
   reason?: string | null;
   settingsUrl: string;
 }) =>
-  moneyLayout(
-    notice.verified ? "Payout account verified" : "Payout account not approved",
-    notice.verified
-      ? `<p>Hi ${escapeHtml(notice.ownerName)},</p>
-     <p>Your payout account <strong>${escapeHtml(notice.account)}</strong> is verified. Future payouts go to it.</p>`
-      : `<p>Hi ${escapeHtml(notice.ownerName)},</p>
-     <p>We could not verify your payout account <strong>${escapeHtml(notice.account)}</strong>.</p>
-     ${notice.reason ? `<p><strong>Reason:</strong> ${escapeHtml(notice.reason)}</p>` : ""}
-     <p>You can <a href="${escapeHtml(notice.settingsUrl)}">add the account again</a> with the details corrected.</p>`
-  );
+  notice.verified
+    ? emailLayout({
+        heading: "Payout account verified",
+        badge: { text: "Verified", tone: "success" },
+        preheader: `Future payouts go to ${notice.account}.`,
+        body: `${greeting(notice.ownerName)}
+          ${paragraph(`Your payout account ${strong(safe(notice.account))} is verified. Future payouts go to it.`)}`,
+      })
+    : emailLayout({
+        heading: "Payout account not approved",
+        badge: { text: "Not approved", tone: "danger" },
+        preheader: `We could not verify ${notice.account}.`,
+        body: `${greeting(notice.ownerName)}
+          ${paragraph(`We could not verify your payout account ${strong(safe(notice.account))}.`)}
+          ${reasonBox(notice.reason, "danger")}
+          ${paragraph("You can add the account again with the details corrected.")}
+          ${button(notice.settingsUrl, "Add the account again")}`,
+      });
 
 /** Finance verified or rejected the business's KYC details. */
 export const getKycDecisionTemplate = (notice: {
@@ -668,462 +731,24 @@ export const getKycDecisionTemplate = (notice: {
   reason?: string | null;
   settingsUrl: string;
 }) =>
-  moneyLayout(
-    notice.verified ? "Business details verified" : "Business details need changes",
-    notice.verified
-      ? `<p>Hi ${escapeHtml(notice.ownerName)},</p>
-     <p>Your business details (legal name, trade licence and tax numbers) are verified.</p>`
-      : `<p>Hi ${escapeHtml(notice.ownerName)},</p>
-     <p>We could not verify your business details.</p>
-     ${notice.reason ? `<p><strong>Reason:</strong> ${escapeHtml(notice.reason)}</p>` : ""}
-     <p>Please <a href="${escapeHtml(notice.settingsUrl)}">update them</a> and submit again.</p>`
-  );
-
-/** Another admin asked for a second pair of eyes on a money move. */
-export const getApprovalRequestTemplate = (
-  requesterName: string,
-  summary: string,
-  reason: string,
-  url: string
-) =>
-  moneyLayout(
-    "Approval needed",
-    `<p>${escapeHtml(requesterName)} asked for approval:</p>
-     <p><strong>${escapeHtml(summary)}</strong></p>
-     <p>Reason: ${escapeHtml(reason)}</p>
-     <p><a href="${url}" style="color:#2c3e50;font-weight:bold;">Review it in the back office</a>. It expires in 24 hours.</p>`
-  );
-
-// For text a customer typed, such as their name. It lands in the salon owner's
-// inbox, so it must not be able to add links or markup of its own.
-export const escapeHtml = (value: string) =>
-  value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-
-/**
- * Tells a salon owner that a customer has just booked. Laid out for the
- * counter: the serial and token are what the customer will give on arrival,
- * and the amount due is what is left to collect once the deposit is counted.
- */
-export const getNewBookingOwnerTemplate = (booking: {
-  ownerName: string;
-  salonName: string;
-  customerName: string;
-  serviceName: string;
-  counterName?: string | null;
-  serialNumber?: number | null;
-  token?: string | null;
-  date: string;
-  time: string;
-  dueAtCounter: string;
-}) => {
-  const row = (label: string, value: string, mono = false) => `
-    <tr>
-      <td style="padding:10px 0;color:#7f8c8d;font-size:13px;border-bottom:1px solid #eef1f3;">${label}</td>
-      <td style="padding:10px 0;text-align:right;font-size:13px;color:#2c3e50;border-bottom:1px solid #eef1f3;${
-        mono ? "font-family:'Courier New',monospace;" : ""
-      }">${value}</td>
-    </tr>`;
-
-  const serial = booking.serialNumber ? `#${booking.serialNumber}` : "&mdash;";
-
-  return moneyLayout(
-    "New booking",
-    `<p>Hi ${escapeHtml(booking.ownerName)},</p>
-     <p><strong>${escapeHtml(booking.customerName)}</strong> has booked ${escapeHtml(booking.serviceName)} at ${escapeHtml(booking.salonName)}.</p>
-
-     <div style="background:#f8f9fa;border:1px solid #e8ecef;border-radius:6px;padding:18px 20px;margin:22px 0;">
-       <p style="margin:0 0 6px;font-size:12px;letter-spacing:1px;text-transform:uppercase;color:#7f8c8d;">Serial</p>
-       <p style="margin:0;font-size:28px;font-weight:bold;color:#2c3e50;">${serial}</p>
-     </div>
-
-     <table style="width:100%;border-collapse:collapse;border-top:1px solid #eef1f3;">
-       ${row("Customer", escapeHtml(booking.customerName))}
-       ${row("Service", escapeHtml(booking.serviceName))}
-       ${row("Counter", booking.counterName ? escapeHtml(booking.counterName) : "&mdash;")}
-       ${row("Date", booking.date)}
-       ${row("Time", booking.time)}
-       ${row("Token", booking.token || "&mdash;", true)}
-       ${row("Due at the counter", `<strong>${booking.dueAtCounter}</strong>`)}
-     </table>`
-  );
-};
-
-/**
- * Sent to the address an account just moved away from. If the owner did not
- * make the change, this is the only warning they get - the new address now
- * receives every password reset, so it has to reach the old inbox.
- */
-export const getEmailChangedNoticeTemplate = (
-  userName: string,
-  newEmail: string
-) =>
-  moneyLayout(
-    "Your email was changed",
-    `<p>Hi ${escapeHtml(userName)},</p>
-     <p>The email address on your ${SITE_NAME} account was just changed to <strong>${escapeHtml(newEmail)}</strong>.</p>
-     <p>From now on, sign in with the new address. Booking confirmations, receipts and password reset links will be sent there instead of here.</p>
-     <p style="color:#c0392b;font-size:13px;">If you did not make this change, please contact support straight away - someone may have access to your account.</p>`
-  );
-
-/**
- * Sent when a Google account is linked to an existing, verified account. From
- * then on that Google login opens this account, so the owner has to hear of it.
- */
-export const getGoogleLinkedNoticeTemplate = (userName: string) =>
-  moneyLayout(
-    "Google sign-in was added",
-    `<p>Hi ${escapeHtml(userName)},</p>
-     <p>Google sign-in was added to your ${SITE_NAME} account. You can now sign in with Google as well as with your password.</p>
-     <p style="color:#c0392b;font-size:13px;">If this wasn't you, reset your password and contact support.</p>
-     <p style="color:#7f8c8d;font-size:12px;">${SITE_NAME} - ${new URL(config.frontend_url).host}</p>`
-  );
-
-/**
- * The 24-hour and 2-hour booking reminders. Everything the customer needs at
- * the counter (token, serial, what is left to pay) plus the one thing that
- * costs money if they forget it: when free cancellation closes.
- */
-export const getBookingReminderTemplate = (reminder: {
-  customerName: string;
-  when: "tomorrow" | "in 2 hours";
-  salonName: string;
-  salonAddress: string;
-  salonPhone: string;
-  serviceName: string;
-  date: string;
-  time: string;
-  token: string | null;
-  serialNumber: number | null;
-  dueAtSalon: string;
-  /** Sentence about the cancellation deadline, already worded. */
-  cancellation: string;
-  manageUrl: string;
-}) => {
-  const row = (label: string, value: string, mono = false) => `
-    <tr>
-      <td style="padding:10px 0;color:#7f8c8d;font-size:13px;border-bottom:1px solid #eef1f3;">${label}</td>
-      <td style="padding:10px 0;text-align:right;font-size:13px;color:#2c3e50;border-bottom:1px solid #eef1f3;${
-        mono ? "font-family:'Courier New',monospace;" : ""
-      }">${value}</td>
-    </tr>`;
-
-  return moneyLayout(
-    reminder.when === "tomorrow"
-      ? "Your appointment is tomorrow"
-      : "Your appointment is in 2 hours",
-    `<p>Hi ${escapeHtml(reminder.customerName)},</p>
-     <p>A reminder of your <strong>${escapeHtml(reminder.serviceName)}</strong> at <strong>${escapeHtml(reminder.salonName)}</strong>, ${reminder.when}.</p>
-
-     <table style="width:100%;border-collapse:collapse;border-top:1px solid #eef1f3;margin:18px 0;">
-       ${row("Date", reminder.date)}
-       ${row("Time", reminder.time)}
-       ${reminder.token ? row("Token", `<strong>${reminder.token}</strong>`, true) : ""}
-       ${reminder.serialNumber ? row("Serial", `#${reminder.serialNumber}`) : ""}
-       ${row("Pay at the salon", `<strong>${reminder.dueAtSalon}</strong>`)}
-       ${row("Address", escapeHtml(reminder.salonAddress))}
-       ${row("Phone", escapeHtml(reminder.salonPhone))}
-     </table>
-
-     <p style="font-size:14px;">${reminder.cancellation}</p>
-     <p style="text-align:center;margin:24px 0;">
-       <a href="${reminder.manageUrl}" style="display:inline-block;padding:12px 24px;background-color:#2c3e50;color:#ffffff;text-decoration:none;border-radius:4px;font-weight:600;">Manage booking</a>
-     </p>
-     <p style="color:#7f8c8d;font-size:13px;">Show your token at the counter when you arrive.</p>`
-  );
-};
-
-/**
- * An invitation to join the back office as an admin or an area agent. The
- * link carries the only copy of the token; accepting needs a signed-in,
- * verified account on this same address.
- */
-export const getAdminInvitationTemplate = (invite: {
-  name?: string | null;
-  inviterName: string;
-  roleLabel: string;
-  link: string;
-  expiresAt: Date;
-}) =>
-  moneyLayout(
-    `You are invited to the ${SITE_NAME} team`,
-    `<p>Hi ${escapeHtml(invite.name || "there")},</p>
-     <p>${escapeHtml(invite.inviterName)} invited you to join ${SITE_NAME} as <strong>${escapeHtml(invite.roleLabel)}</strong>.</p>
-     <p><a href="${escapeHtml(invite.link)}" style="display:inline-block;padding:10px 20px;background:#1f2937;color:#fff;border-radius:999px;text-decoration:none;">Accept the invitation</a></p>
-     <p>Sign in (or create an account) with this email address, then accept. You will set up an authenticator app before you can use the console.</p>
-     <p style="color:#7f8c8d;font-size:12px;">This link expires on ${invite.expiresAt.toUTCString()}. If you did not expect it, ignore this email.</p>`
-  );
-
-const contactLine = (contactUrl: string) =>
-  `<p>If you think this is a mistake, <a href="${escapeHtml(contactUrl)}">contact us</a> and quote this email.</p>`;
-
-export const getAccountSuspendedTemplate = (notice: {
-  name: string;
-  reason: string;
-  until?: Date | null;
-  contactUrl: string;
-}) =>
-  moneyLayout(
-    `Your ${SITE_NAME} account is suspended`,
-    `<p>Hi ${escapeHtml(notice.name)},</p>
-     <p>We have suspended your ${SITE_NAME} account${notice.until ? ` until <strong>${notice.until.toUTCString()}</strong>` : ""}. While it is suspended you cannot sign in or book.</p>
-     <p><strong>Reason:</strong> ${escapeHtml(notice.reason)}</p>
-     ${notice.until ? "<p>Your account reactivates on its own when the suspension ends.</p>" : ""}
-     ${contactLine(notice.contactUrl)}`
-  );
-
-export const getAccountBlockedTemplate = (notice: {
-  name: string;
-  reason: string;
-  contactUrl: string;
-}) =>
-  moneyLayout(
-    `Your ${SITE_NAME} account is blocked`,
-    `<p>Hi ${escapeHtml(notice.name)},</p>
-     <p>We have blocked your ${SITE_NAME} account. You can no longer sign in or book.</p>
-     <p><strong>Reason:</strong> ${escapeHtml(notice.reason)}</p>
-     ${contactLine(notice.contactUrl)}`
-  );
-
-export const getAccountReactivatedTemplate = (notice: { name: string; signInUrl: string }) =>
-  moneyLayout(
-    `Your ${SITE_NAME} account is active again`,
-    `<p>Hi ${escapeHtml(notice.name)},</p>
-     <p>Your ${SITE_NAME} account is active again. You can <a href="${escapeHtml(notice.signInUrl)}">sign in</a> and book as usual.</p>`
-  );
-
-/** To a customer or owner when support starts a read-only "View as" of their account. */
-export const getImpersonationNoticeTemplate = (notice: { name: string; minutes: number; contactUrl: string }) =>
-  moneyLayout(
-    `${SITE_NAME} support viewed your account`,
-    `<p>Hi ${escapeHtml(notice.name)},</p>
-     <p>A member of the ${SITE_NAME} support team opened a read-only view of your account to help with a request. The view lasts at most ${notice.minutes} minutes and cannot change, book, cancel or pay for anything.</p>
-     <p>If you did not ask us for help, <a href="${escapeHtml(notice.contactUrl)}">contact us</a>.</p>`
-  );
-
-/** Sent to the affected admin and every SUPER_ADMIN on a team change. */
-export const getAdminTeamChangeTemplate = (notice: {
-  heading: string;
-  summary: string;
-  actorName: string;
-  reason?: string | null;
-}) =>
-  moneyLayout(
-    notice.heading,
-    `<p>${escapeHtml(notice.summary)}</p>
-     <p><strong>Changed by:</strong> ${escapeHtml(notice.actorName)}</p>
-     ${notice.reason ? `<p><strong>Reason:</strong> ${escapeHtml(notice.reason)}</p>` : ""}
-     <p style="color:#7f8c8d;font-size:12px;">If you did not expect this change, contact another super admin at once.</p>`
-  );
-
-const buttonLink = (href: string, label: string) =>
-  `<p><a href="${escapeHtml(href)}" style="display:inline-block;padding:10px 20px;background:#1f2937;color:#fff;border-radius:999px;text-decoration:none;">${escapeHtml(label)}</a></p>`;
-
-/** To a salon owner when an admin approves, rejects, suspends or reactivates a salon. */
-export const getSalonStatusTemplate = (notice: {
-  kind: "approved" | "rejected" | "suspended" | "reactivated";
-  ownerName: string;
-  salonName: string;
-  reason?: string | null;
-  fixHint?: string | null;
-  link: string;
-  contactUrl: string;
-}) => {
-  const name = escapeHtml(notice.ownerName);
-  const salon = `<strong>${escapeHtml(notice.salonName)}</strong>`;
-  const reason = notice.reason ? `<p><strong>Reason:</strong> ${escapeHtml(notice.reason)}</p>` : "";
-  switch (notice.kind) {
-    case "approved":
-      return moneyLayout(
-        `Your salon is live on ${SITE_NAME}`,
-        `<p>Hi ${name},</p>
-         <p>Good news: ${salon} is approved and customers can now find and book it.</p>
-         ${buttonLink(notice.link, "See your salon")}`
-      );
-    case "rejected":
-      return moneyLayout(
-        "Your salon was not approved",
-        `<p>Hi ${name},</p>
-         <p>We could not approve ${salon} yet.</p>
-         ${reason}
-         ${notice.fixHint ? `<p><strong>What to fix:</strong> ${escapeHtml(notice.fixHint)}</p>` : ""}
-         <p>Update the details and save; the salon goes back into our review queue.</p>
-         ${buttonLink(notice.link, "Fix and resubmit")}
-         ${contactLine(notice.contactUrl)}`
-      );
-    case "suspended":
-      return moneyLayout(
-        "Your salon is suspended",
-        `<p>Hi ${name},</p>
-         <p>We have suspended ${salon}. While it is suspended customers cannot find or book it.</p>
-         ${reason}
-         ${contactLine(notice.contactUrl)}`
-      );
-    default:
-      return moneyLayout(
-        "Your salon is live again",
-        `<p>Hi ${name},</p>
-         <p>${salon} is active again and customers can find and book it.</p>
-         ${buttonLink(notice.link, "See your salon")}`
-      );
-  }
-};
-
-/** To an applicant when their salon-owner application is decided. */
-export const getOwnerApplicationDecisionTemplate = (notice: {
-  approved: boolean;
-  name: string;
-  businessName: string;
-  reason?: string | null;
-  link: string;
-  contactUrl: string;
-}) =>
-  notice.approved
-    ? moneyLayout(
-        `You are now a salon owner on ${SITE_NAME}`,
-        `<p>Hi ${escapeHtml(notice.name)},</p>
-         <p>Your application for <strong>${escapeHtml(notice.businessName)}</strong> is approved. Sign out and back in, then add your salon from the dashboard; we review each salon before it goes live.</p>
-         ${buttonLink(notice.link, "Add your salon")}`
-      )
-    : moneyLayout(
-        "Your salon owner application was not approved",
-        `<p>Hi ${escapeHtml(notice.name)},</p>
-         <p>We could not approve your application for <strong>${escapeHtml(notice.businessName)}</strong>.</p>
-         ${notice.reason ? `<p><strong>Reason:</strong> ${escapeHtml(notice.reason)}</p>` : ""}
-         <p>You can correct the details and apply again.</p>
-         ${buttonLink(notice.link, "Apply again")}
-         ${contactLine(notice.contactUrl)}`
-      );
-
-/** An admin cancelled a booking on the customer's behalf. Sent to the customer and the salon. */
-export const getBookingCancelledByAdminTemplate = (notice: {
-  audience: "customer" | "salon";
-  name: string;
-  salonName: string;
-  serviceName: string;
-  when: string;
-  token: string | null;
-  reason: string;
-  refund: string | null;
-  contactUrl: string;
-}) =>
-  moneyLayout(
-    "Booking cancelled",
-    `<p>Hi ${escapeHtml(notice.name)},</p>
-     <p>${SITE_NAME} cancelled ${notice.audience === "customer" ? "your" : "a"} booking${
-       notice.token ? ` <strong>${escapeHtml(notice.token)}</strong>` : ""
-     } for ${escapeHtml(notice.serviceName)} at ${escapeHtml(notice.salonName)} on ${escapeHtml(notice.when)}${
-       notice.audience === "customer" ? "" : " on the customer's behalf"
-     }.</p>
-     <p><strong>Reason:</strong> ${escapeHtml(notice.reason)}</p>
-     ${
-       notice.audience === "customer"
-         ? notice.refund
-           ? `<p>Your full deposit of <strong>${notice.refund}</strong> is back in your wallet.</p>`
-           : ""
-         : "<p>The slot is open again. Nothing is deducted from your earnings.</p>"
-     }
-     ${contactLine(notice.contactUrl)}`
-  );
-
-/**
- * A moderator hid the customer's review. Says why by reason code only - never
- * who reported it.
- */
-export const getReviewHiddenTemplate = (notice: {
-  name: string;
-  salonName: string;
-  reason: string;
-  contactUrl: string;
-}) =>
-  moneyLayout(
-    "Your review has been hidden",
-    `<p>Hi ${escapeHtml(notice.name)},</p>
-     <p>We have hidden your review of ${escapeHtml(notice.salonName)} because it did not meet our review guidelines. It no longer appears on the salon's page or counts toward its rating.</p>
-     <p><strong>Reason:</strong> ${escapeHtml(notice.reason)}</p>
-     ${contactLine(notice.contactUrl)}`
-  );
-
-/** The salon answered a customer's review in public. */
-export const getReviewReplyTemplate = (notice: {
-  name: string;
-  salonName: string;
-  reply: string;
-  salonUrl: string;
-}) =>
-  moneyLayout(
-    "The salon replied to your review",
-    `<p>Hi ${escapeHtml(notice.name)},</p>
-     <p>${escapeHtml(notice.salonName)} replied to your review:</p>
-     <blockquote style="margin:12px 0;padding:8px 12px;border-left:3px solid #c8a24a;color:#34495e;">${escapeHtml(notice.reply).replace(/\r?\n/g, "<br>")}</blockquote>
-     <p><a href="${escapeHtml(notice.salonUrl)}">See it on the salon's page</a></p>`
-  );
-
-/** An admin's reply on a support ticket. The subject carries `[#<number>]`. */
-export const getSupportReplyTemplate = (reply: {
-  name: string;
-  number: number;
-  subject: string;
-  body: string;
-}) =>
-  moneyLayout(
-    `Re: ${reply.subject}`,
-    `<p>Hi ${escapeHtml(reply.name)},</p>
-     <div style="white-space:normal;">${escapeHtml(reply.body).replace(/\r?\n/g, "<br>")}</div>
-     <p style="color:#7f8c8d;font-size:12px;margin-top:24px;">Ticket #${reply.number}. Reply to this email to answer us.</p>`
-  );
-
-/** `system.watch`: the alerts that just started or stopped, in one email. */
-export const getSystemAlertTemplate = (notice: {
-  firing: Array<{ label: string; detail: string }>;
-  resolved: Array<{ label: string; detail: string }>;
-  url: string;
-}) => {
-  const list = (items: Array<{ label: string; detail: string }>) =>
-    `<ul style="padding-left:18px;">${items
-      .map((i) => `<li><strong>${escapeHtml(i.label)}</strong> - ${escapeHtml(i.detail)}</li>`)
-      .join("")}</ul>`;
-  return moneyLayout(
-    notice.firing.length ? "System alert" : "System alert resolved",
-    `${notice.firing.length ? `<p>These checks started failing:</p>${list(notice.firing)}` : ""}${
-      notice.resolved.length ? `<p>These are healthy again:</p>${list(notice.resolved)}` : ""
-    }
-     <p><a href="${notice.url}" style="color:#2c3e50;font-weight:bold;">Open System health</a></p>
-     <p style="color:#7f8c8d;font-size:13px;">You get these because "Email me alerts" is on for your admin account. One email per alert every 6 hours at most.</p>`,
-  );
-};
-
-/** `admin.digest`: yesterday at a glance, once a day after 08:00 Dhaka. */
-export const getAdminDigestTemplate = (digest: {
-  day: string;
-  kpis: Array<{ label: string; value: string }>;
-  inbox: Array<{ label: string; count: number }>;
-  alerts: Array<{ label: string; since: string }>;
-  url: string;
-}) => {
-  const rows = (items: Array<[string, string]>) =>
-    `<table style="width:100%;border-collapse:collapse;font-size:14px;">${items
-      .map(
-        ([k, v]) =>
-          `<tr><td style="padding:6px 0;border-bottom:1px solid #eee;">${escapeHtml(k)}</td><td style="padding:6px 0;border-bottom:1px solid #eee;text-align:right;"><strong>${escapeHtml(v)}</strong></td></tr>`,
-      )
-      .join("")}</table>`;
-  return moneyLayout(
-    `Daily digest - ${escapeHtml(digest.day)}`,
-    `<h3 style="margin:0 0 6px;">Yesterday</h3>${rows(digest.kpis.map((k) => [k.label, k.value]))}
-     <h3 style="margin:22px 0 6px;">Needs attention</h3>${
-       digest.inbox.length ? rows(digest.inbox.map((i) => [i.label, String(i.count)])) : "<p>Nothing waiting.</p>"
-     }
-     <h3 style="margin:22px 0 6px;">Alerts firing</h3>${
-       digest.alerts.length ? rows(digest.alerts.map((a) => [a.label, `since ${a.since}`])) : "<p>None. All checks are healthy.</p>"
-     }
-     <p style="margin-top:22px;"><a href="${digest.url}" style="color:#2c3e50;font-weight:bold;">Open the back office</a></p>`,
-  );
-};
+  notice.verified
+    ? emailLayout({
+        heading: "Business details verified",
+        badge: { text: "Verified", tone: "success" },
+        preheader: "Your legal name, trade licence and tax numbers are verified.",
+        body: `${greeting(notice.ownerName)}
+          ${paragraph("Your business details (legal name, trade licence and tax numbers) are verified.")}`,
+      })
+    : emailLayout({
+        heading: "Business details need changes",
+        badge: { text: "Action needed", tone: "warning" },
+        preheader: "We could not verify your business details.",
+        body: `${greeting(notice.ownerName)}
+          ${paragraph("We could not verify your business details.")}
+          ${reasonBox(notice.reason, "warning")}
+          ${paragraph("Please update them and submit again.")}
+          ${button(notice.settingsUrl, "Update business details")}`,
+      });
 
 /** dues.watch and dues payments: reminder, pause warning, paused, resumed. */
 export const getDuesNoticeTemplate = (notice: {
@@ -1139,42 +764,306 @@ export const getDuesNoticeTemplate = (notice: {
     paused: "Online bookings are paused",
     resumed: "Online bookings resumed",
   }[notice.kind];
-  const body = {
-    reminder: `<p>Your business owes <strong>${escapeHtml(notice.amount)}</strong> in fees. You can clear it with bKash in two taps.</p>`,
-    warning: `<p>Your business owes <strong>${escapeHtml(notice.amount)}</strong>. Unless it is paid${
-      notice.pauseDate ? ` by <strong>${escapeHtml(notice.pauseDate)}</strong>` : ""
-    }, your salons stop taking new online bookings. Walk-ins and existing bookings are not affected.</p>`,
-    paused: `<p>Your business owes <strong>${escapeHtml(notice.amount)}</strong>, so your salons are no longer taking new online bookings. Walk-ins and existing bookings are not affected. Bookings resume as soon as the dues are paid.</p>`,
-    resumed: `<p>Thank you - your dues are cleared and your salons are taking online bookings again.</p>`,
+  const tone: Tone = { reminder: "info", warning: "warning", paused: "danger", resumed: "success" }[
+    notice.kind
+  ] as Tone;
+  const label = {
+    reminder: "Dues reminder",
+    warning: "Action needed",
+    paused: "Bookings paused",
+    resumed: "All clear",
   }[notice.kind];
-  return moneyLayout(
+  const amount = strong(safe(notice.amount));
+  const body = {
+    reminder: paragraph(`Your business owes ${amount} in fees. You can clear it with bKash in two taps.`),
+    warning: `${paragraph(
+      `Your business owes ${amount}. Unless it is paid${
+        notice.pauseDate ? ` by ${strong(safe(notice.pauseDate))}` : ""
+      }, your salons stop taking new online bookings.`,
+    )}${callout("Walk-ins and existing bookings are not affected.", "neutral")}`,
+    paused: `${paragraph(
+      `Your business owes ${amount}, so your salons are no longer taking new online bookings. Bookings resume as soon as the dues are paid.`,
+    )}${callout("Walk-ins and existing bookings are not affected.", "neutral")}`,
+    resumed: paragraph("Thank you - your dues are cleared and your salons are taking online bookings again."),
+  }[notice.kind];
+  return emailLayout({
     heading,
-    `<p>Hi ${escapeHtml(notice.ownerName)},</p>
-     ${body}
-     <p><a href="${escapeHtml(notice.url)}">${notice.kind === "resumed" ? "Open Money" : "Pay dues"}</a></p>`,
-  );
+    badge: { text: label, tone },
+    preheader:
+      notice.kind === "resumed" ? "Your salons are taking online bookings again." : `Amount due: ${notice.amount}.`,
+    body: `${greeting(notice.ownerName)}
+      ${notice.kind === "resumed" ? "" : amountCard("Amount due", safe(notice.amount), { tone })}
+      ${body}
+      ${button(notice.url, notice.kind === "resumed" ? "Open Money" : "Pay dues")}`,
+  });
 };
 
-/** The salon moved a customer's booking to another time. Deposit and price stay. */
-export const getBookingRescheduledTemplate = (notice: {
-  name: string;
+/* ------------------------------------------------------------ back office */
+
+/** Another admin asked for a second pair of eyes on a money move. */
+export const getApprovalRequestTemplate = (requesterName: string, summary: string, reason: string, url: string) =>
+  emailLayout({
+    heading: "Approval needed",
+    badge: { text: "Four-eyes check", tone: "warning" },
+    preheader: `${requesterName} asked for approval: ${summary}`,
+    body: `${paragraph(`${strong(safe(requesterName))} asked for your approval:`)}
+      ${detailsTable([
+        ["Request", safe(summary), { strong: true }],
+        ["Reason", safe(reason)],
+      ])}
+      ${button(url, "Review in the back office")}
+      ${paragraph("The request expires in 24 hours.", { muted: true, small: true })}`,
+  });
+
+/**
+ * An invitation to join the back office as an admin or an area agent. The
+ * link carries the only copy of the token; accepting needs a signed-in,
+ * verified account on this same address.
+ */
+export const getAdminInvitationTemplate = (invite: {
+  name?: string | null;
+  inviterName: string;
+  roleLabel: string;
+  link: string;
+  expiresAt: Date;
+}) =>
+  emailLayout({
+    heading: `You are invited to the ${SITE_NAME} team`,
+    badge: { text: "Invitation", tone: "brand" },
+    preheader: `${invite.inviterName} invited you to join ${SITE_NAME} as ${invite.roleLabel}.`,
+    body: `${greeting(invite.name || "there")}
+      ${paragraph(
+        `${strong(safe(invite.inviterName))} invited you to join ${SITE_NAME} as ${strong(safe(invite.roleLabel))}.`,
+      )}
+      ${button(invite.link, "Accept the invitation")}
+      ${bulletList([
+        "Sign in (or create an account) with this email address, then accept.",
+        "You will set up an authenticator app before you can use the console.",
+      ])}
+      ${callout(`This link expires on <strong>${invite.expiresAt.toUTCString()}</strong>.`, "warning")}
+      ${fallbackLink(invite.link)}`,
+    footerNote: "Didn't expect this invitation? You can ignore this email.",
+  });
+
+/** Sent to the affected admin and every SUPER_ADMIN on a team change. */
+export const getAdminTeamChangeTemplate = (notice: {
+  heading: string;
+  summary: string;
+  actorName: string;
+  reason?: string | null;
+}) =>
+  emailLayout({
+    heading: escapeHtml(notice.heading),
+    badge: { text: "Team change", tone: "info" },
+    preheader: notice.summary,
+    body: `${paragraph(safe(notice.summary))}
+      ${detailsTable([
+        ["Changed by", safe(notice.actorName), { strong: true }],
+        ["Reason", safe(notice.reason)],
+      ])}
+      ${callout("If you did not expect this change, contact another super admin at once.", "warning")}`,
+  });
+
+/** `system.watch`: the alerts that just started or stopped, in one email. */
+export const getSystemAlertTemplate = (notice: {
+  firing: Array<{ label: string; detail: string }>;
+  resolved: Array<{ label: string; detail: string }>;
+  url: string;
+}) => {
+  const list = (items: Array<{ label: string; detail: string }>) =>
+    bulletList(items.map((i) => `${strong(safe(i.label))} - ${safe(i.detail)}`));
+  return emailLayout({
+    heading: notice.firing.length ? "System alert" : "System alert resolved",
+    badge: notice.firing.length ? { text: "Alert firing", tone: "danger" } : { text: "Resolved", tone: "success" },
+    preheader: notice.firing.length
+      ? `${notice.firing.length} check(s) started failing.`
+      : `${notice.resolved.length} check(s) are healthy again.`,
+    body: `${notice.firing.length ? `${subheading("Started failing")}${list(notice.firing)}` : ""}
+      ${notice.resolved.length ? `${subheading("Healthy again")}${list(notice.resolved)}` : ""}
+      ${button(notice.url, "Open System health")}`,
+    footerNote:
+      'You get these because "Email me alerts" is on for your admin account. One email per alert every 6 hours at most.',
+  });
+};
+
+/** `admin.digest`: yesterday at a glance, once a day after 08:00 Dhaka. */
+export const getAdminDigestTemplate = (digest: {
+  day: string;
+  kpis: Array<{ label: string; value: string }>;
+  inbox: Array<{ label: string; count: number }>;
+  alerts: Array<{ label: string; since: string }>;
+  url: string;
+}) =>
+  emailLayout({
+    heading: `Daily digest - ${escapeHtml(digest.day)}`,
+    badge: { text: "Daily digest", tone: "brand" },
+    preheader: `${digest.inbox.length ? `${digest.inbox.reduce((n, i) => n + i.count, 0)} item(s) need attention` : "Nothing waiting"}${
+      digest.alerts.length ? ` · ${digest.alerts.length} alert(s) firing` : ""
+    }.`,
+    body: `${subheading("Yesterday")}
+      ${detailsTable(digest.kpis.map((k) => [k.label, safe(k.value), { strong: true }] as DetailRow))}
+      ${subheading("Needs attention")}
+      ${
+        digest.inbox.length
+          ? detailsTable(digest.inbox.map((i) => [i.label, String(i.count), { strong: true }] as DetailRow))
+          : callout("Nothing waiting.", "success")
+      }
+      ${subheading("Alerts firing")}
+      ${
+        digest.alerts.length
+          ? detailsTable(digest.alerts.map((a) => [a.label, `since ${safe(a.since)}`] as DetailRow))
+          : callout("None. All checks are healthy.", "success")
+      }
+      ${button(digest.url, "Open the back office")}`,
+  });
+
+/** An admin's reply on a support ticket. The subject carries `[#<number>]`. */
+export const getSupportReplyTemplate = (reply: { name: string; number: number; subject: string; body: string }) =>
+  emailLayout({
+    heading: `Re: ${escapeHtml(reply.subject)}`,
+    badge: { text: `Ticket #${reply.number}`, tone: "info" },
+    preheader: reply.body.replace(/\s+/g, " ").slice(0, 140),
+    body: `${greeting(reply.name)}
+      ${paragraph(escapeMultiline(reply.body))}
+      ${divider()}
+      ${paragraph(`Ticket #${reply.number}. Reply to this email to answer us - your reply goes straight to our support team.`, {
+        muted: true,
+        small: true,
+      })}`,
+  });
+
+/* ---------------------------------------------------------- salons, team */
+
+/** To a salon owner when an admin approves, rejects, suspends or reactivates a salon. */
+export const getSalonStatusTemplate = (notice: {
+  kind: "approved" | "rejected" | "suspended" | "reactivated";
+  ownerName: string;
   salonName: string;
-  serviceName: string;
-  token: string | null;
-  from: string;
-  to: string;
+  reason?: string | null;
+  fixHint?: string | null;
+  link: string;
+  contactUrl: string;
+}) => {
+  const salon = strong(safe(notice.salonName));
+  switch (notice.kind) {
+    case "approved":
+      return emailLayout({
+        heading: `Your salon is live on ${SITE_NAME}`,
+        badge: { text: "Approved", tone: "success" },
+        preheader: `${notice.salonName} is approved and customers can now book it.`,
+        body: `${greeting(notice.ownerName)}
+          ${paragraph(`Good news: ${salon} is approved and customers can now find and book it.`)}
+          ${button(notice.link, "See your salon")}`,
+      });
+    case "rejected":
+      return emailLayout({
+        heading: "Your salon was not approved",
+        badge: { text: "Changes needed", tone: "warning" },
+        preheader: `We could not approve ${notice.salonName} yet.`,
+        body: `${greeting(notice.ownerName)}
+          ${paragraph(`We could not approve ${salon} yet.`)}
+          ${reasonBox(notice.reason, "warning")}
+          ${reasonBox(notice.fixHint, "info", "What to fix")}
+          ${paragraph("Update the details and save; the salon goes back into our review queue.")}
+          ${button(notice.link, "Fix and resubmit")}
+          ${contactLine(notice.contactUrl)}`,
+      });
+    case "suspended":
+      return emailLayout({
+        heading: "Your salon is suspended",
+        badge: { text: "Suspended", tone: "danger" },
+        preheader: `${notice.salonName} is suspended and cannot take bookings.`,
+        body: `${greeting(notice.ownerName)}
+          ${paragraph(`We have suspended ${salon}. While it is suspended customers cannot find or book it.`)}
+          ${reasonBox(notice.reason, "danger")}
+          ${contactLine(notice.contactUrl)}`,
+      });
+    default:
+      return emailLayout({
+        heading: "Your salon is live again",
+        badge: { text: "Reactivated", tone: "success" },
+        preheader: `${notice.salonName} is active again.`,
+        body: `${greeting(notice.ownerName)}
+          ${paragraph(`${salon} is active again and customers can find and book it.`)}
+          ${button(notice.link, "See your salon")}`,
+      });
+  }
+};
+
+/** To an applicant when their salon-owner application is decided. */
+export const getOwnerApplicationDecisionTemplate = (notice: {
+  approved: boolean;
+  name: string;
+  businessName: string;
+  reason?: string | null;
+  link: string;
   contactUrl: string;
 }) =>
-  moneyLayout(
-    `Your booking moved to ${escapeHtml(notice.to)}`,
-    `<p>Hi ${escapeHtml(notice.name)},</p>
-     <p>${escapeHtml(notice.salonName)} moved your booking${
-       notice.token ? ` <strong>${escapeHtml(notice.token)}</strong>` : ""
-     } for ${escapeHtml(notice.serviceName)}.</p>
-     <p><strong>Was:</strong> ${escapeHtml(notice.from)}<br/><strong>Now:</strong> ${escapeHtml(notice.to)}</p>
-     <p>Your deposit and price are unchanged. If the new time does not suit you, contact the salon or cancel from your bookings.</p>
-     ${contactLine(notice.contactUrl)}`
-  );
+  notice.approved
+    ? emailLayout({
+        heading: `You are now a salon owner on ${SITE_NAME}`,
+        badge: { text: "Application approved", tone: "success" },
+        preheader: `Your application for ${notice.businessName} is approved.`,
+        body: `${greeting(notice.name)}
+          ${paragraph(`Your application for ${strong(safe(notice.businessName))} is approved. Welcome aboard!`)}
+          ${subheading("Next steps")}
+          ${bulletList([
+            "Sign out and back in so your new owner tools appear.",
+            "Add your salon from the dashboard.",
+            "We review each salon before it goes live - usually quickly.",
+          ])}
+          ${button(notice.link, "Add your salon")}`,
+      })
+    : emailLayout({
+        heading: "Your salon owner application was not approved",
+        badge: { text: "Not approved", tone: "danger" },
+        preheader: `We could not approve your application for ${notice.businessName}.`,
+        body: `${greeting(notice.name)}
+          ${paragraph(`We could not approve your application for ${strong(safe(notice.businessName))}.`)}
+          ${reasonBox(notice.reason, "danger")}
+          ${paragraph("You can correct the details and apply again.")}
+          ${button(notice.link, "Apply again")}
+          ${contactLine(notice.contactUrl)}`,
+      });
+
+/**
+ * A moderator hid the customer's review. Says why by reason code only - never
+ * who reported it.
+ */
+export const getReviewHiddenTemplate = (notice: {
+  name: string;
+  salonName: string;
+  reason: string;
+  contactUrl: string;
+}) =>
+  emailLayout({
+    heading: "Your review has been hidden",
+    badge: { text: "Review moderation", tone: "warning" },
+    preheader: `Your review of ${notice.salonName} no longer appears on the salon's page.`,
+    body: `${greeting(notice.name)}
+      ${paragraph(
+        `We have hidden your review of ${strong(safe(notice.salonName))} because it did not meet our review guidelines. It no longer appears on the salon's page or counts toward its rating.`,
+      )}
+      ${reasonBox(notice.reason, "warning")}
+      ${contactLine(notice.contactUrl)}`,
+  });
+
+/** The salon answered a customer's review in public. */
+export const getReviewReplyTemplate = (notice: {
+  name: string;
+  salonName: string;
+  reply: string;
+  salonUrl: string;
+}) =>
+  emailLayout({
+    heading: "The salon replied to your review",
+    badge: { text: "New reply", tone: "brand" },
+    preheader: `${notice.salonName}: ${notice.reply.replace(/\s+/g, " ").slice(0, 120)}`,
+    body: `${greeting(notice.name)}
+      ${paragraph(`${strong(safe(notice.salonName))} replied to your review:`)}
+      ${quote(escapeMultiline(notice.reply))}
+      ${button(notice.salonUrl, "See it on the salon's page")}`,
+  });
 
 const BRANCH_ROLE_LABEL: Record<string, string> = {
   MANAGER: "a branch manager",
@@ -1192,14 +1081,25 @@ export const getTeamInvitationTemplate = (invite: {
   link: string;
   expiresAt: Date;
 }) =>
-  moneyLayout(
-    `Join ${escapeHtml(invite.salonName)} on ${SITE_NAME}`,
-    `<p>Hi ${escapeHtml(invite.name || "there")},</p>
-     <p>${escapeHtml(invite.inviterName)} invited you to work at <strong>${escapeHtml(invite.salonName)}</strong> as <strong>${escapeHtml(branchRoleLabel(invite.role))}</strong>.</p>
-     <p><a href="${escapeHtml(invite.link)}" style="display:inline-block;padding:10px 20px;background:#1f2937;color:#fff;border-radius:999px;text-decoration:none;">Accept the invitation</a></p>
-     <p>Sign in (or create an account) with this email address, then accept. You will only see this branch's work.</p>
-     <p style="color:#7f8c8d;font-size:12px;">This link expires on ${invite.expiresAt.toUTCString()}. If you did not expect it, ignore this email.</p>`,
-  );
+  emailLayout({
+    heading: `Join ${escapeHtml(invite.salonName)} on ${SITE_NAME}`,
+    badge: { text: "Team invitation", tone: "brand" },
+    preheader: `${invite.inviterName} invited you to work at ${invite.salonName} as ${branchRoleLabel(invite.role)}.`,
+    body: `${greeting(invite.name || "there")}
+      ${paragraph(
+        `${strong(safe(invite.inviterName))} invited you to work at ${strong(safe(invite.salonName))} as ${strong(
+          safe(branchRoleLabel(invite.role)),
+        )}.`,
+      )}
+      ${button(invite.link, "Accept the invitation")}
+      ${bulletList([
+        "Sign in (or create an account) with this email address, then accept.",
+        "You will only see this branch's work.",
+      ])}
+      ${callout(`This link expires on <strong>${invite.expiresAt.toUTCString()}</strong>.`, "warning")}
+      ${fallbackLink(invite.link)}`,
+    footerNote: "Didn't expect this invitation? You can ignore this email.",
+  });
 
 export const getTeamJoinedTemplate = (notice: {
   ownerName: string;
@@ -1208,12 +1108,22 @@ export const getTeamJoinedTemplate = (notice: {
   salonName: string;
   role: string;
 }) =>
-  moneyLayout(
-    `${escapeHtml(notice.memberName)} joined ${escapeHtml(notice.salonName)}`,
-    `<p>Hi ${escapeHtml(notice.ownerName)},</p>
-     <p><strong>${escapeHtml(notice.memberName)}</strong> (${escapeHtml(notice.memberEmail)}) accepted the invitation and now works at <strong>${escapeHtml(notice.salonName)}</strong> as ${escapeHtml(branchRoleLabel(notice.role))}.</p>
-     <p>You can change their role or remove them from the Team page at any time.</p>`,
-  );
+  emailLayout({
+    heading: `${escapeHtml(notice.memberName)} joined ${escapeHtml(notice.salonName)}`,
+    badge: { text: "Team update", tone: "success" },
+    preheader: `${notice.memberName} accepted your invitation.`,
+    body: `${greeting(notice.ownerName)}
+      ${paragraph(`${strong(safe(notice.memberName))} accepted the invitation and joined your team.`)}
+      ${detailsTable([
+        ["Name", safe(notice.memberName)],
+        ["Email", safe(notice.memberEmail)],
+        ["Branch", safe(notice.salonName)],
+        ["Role", safe(branchRoleLabel(notice.role))],
+      ])}
+      ${paragraph("You can change their role or remove them from the Team page at any time.", { muted: true, small: true })}`,
+  });
+
+/* ----------------------------------------------------------- home service */
 
 /** To a salon owner when an admin decides a branch's Home Service or one of its experts. */
 export const getHomeServiceDecisionTemplate = (notice: {
@@ -1225,53 +1135,63 @@ export const getHomeServiceDecisionTemplate = (notice: {
   link: string;
   contactUrl: string;
 }) => {
-  const name = escapeHtml(notice.ownerName);
-  const salon = `<strong>${escapeHtml(notice.salonName)}</strong>`;
-  const expert = `<strong>${escapeHtml(notice.expertName ?? "Your expert")}</strong>`;
-  const reason = notice.reason ? `<p><strong>Reason:</strong> ${escapeHtml(notice.reason)}</p>` : "";
+  const salon = strong(safe(notice.salonName));
+  const expert = strong(safe(notice.expertName ?? "Your expert"));
   switch (notice.kind) {
     case "branch_approved":
-      return moneyLayout(
-        "Home Service is live",
-        `<p>Hi ${name},</p>
-         <p>Home Service at ${salon} is approved. Customers can now book your verified experts for home visits.</p>
-         ${buttonLink(notice.link, "Open Home Service")}`
-      );
+      return emailLayout({
+        heading: "Home Service is live",
+        badge: { text: "Approved", tone: "success" },
+        preheader: `Customers can now book home visits from ${notice.salonName}.`,
+        body: `${greeting(notice.ownerName)}
+          ${paragraph(`Home Service at ${salon} is approved. Customers can now book your verified experts for home visits.`)}
+          ${button(notice.link, "Open Home Service")}`,
+      });
     case "branch_rejected":
-      return moneyLayout(
-        "Home Service was not approved",
-        `<p>Hi ${name},</p>
-         <p>We could not approve Home Service at ${salon} yet.</p>
-         ${reason}
-         <p>Fix what is listed above and turn Home Service on again; it comes back to our review queue.</p>
-         ${buttonLink(notice.link, "Fix and turn on")}
-         ${contactLine(notice.contactUrl)}`
-      );
+      return emailLayout({
+        heading: "Home Service was not approved",
+        badge: { text: "Changes needed", tone: "warning" },
+        preheader: `We could not approve Home Service at ${notice.salonName} yet.`,
+        body: `${greeting(notice.ownerName)}
+          ${paragraph(`We could not approve Home Service at ${salon} yet.`)}
+          ${reasonBox(notice.reason, "warning")}
+          ${paragraph("Fix what is listed above and turn Home Service on again; it comes back to our review queue.")}
+          ${button(notice.link, "Fix and turn on")}
+          ${contactLine(notice.contactUrl)}`,
+      });
     case "branch_suspended":
-      return moneyLayout(
-        "Home Service is suspended",
-        `<p>Hi ${name},</p>
-         <p>We have suspended Home Service at ${salon}. While it is suspended customers cannot book home visits from this branch.</p>
-         ${reason}
-         ${contactLine(notice.contactUrl)}`
-      );
+      return emailLayout({
+        heading: "Home Service is suspended",
+        badge: { text: "Suspended", tone: "danger" },
+        preheader: `Home Service at ${notice.salonName} is suspended.`,
+        body: `${greeting(notice.ownerName)}
+          ${paragraph(
+            `We have suspended Home Service at ${salon}. While it is suspended customers cannot book home visits from this branch.`,
+          )}
+          ${reasonBox(notice.reason, "danger")}
+          ${contactLine(notice.contactUrl)}`,
+      });
     case "expert_verified":
-      return moneyLayout(
-        "Home expert verified",
-        `<p>Hi ${name},</p>
-         <p>${expert} at ${salon} is verified and can now take home visits for the services linked to them.</p>
-         ${buttonLink(notice.link, "Open Home Service")}`
-      );
+      return emailLayout({
+        heading: "Home expert verified",
+        badge: { text: "Verified", tone: "success" },
+        preheader: `${notice.expertName ?? "Your expert"} can now take home visits.`,
+        body: `${greeting(notice.ownerName)}
+          ${paragraph(`${expert} at ${salon} is verified and can now take home visits for the services linked to them.`)}
+          ${button(notice.link, "Open Home Service")}`,
+      });
     default:
-      return moneyLayout(
-        "Home expert not verified",
-        `<p>Hi ${name},</p>
-         <p>We could not verify ${expert} at ${salon}.</p>
-         ${reason}
-         <p>Update their documents and submit them again.</p>
-         ${buttonLink(notice.link, "Update documents")}
-         ${contactLine(notice.contactUrl)}`
-      );
+      return emailLayout({
+        heading: "Home expert not verified",
+        badge: { text: "Not verified", tone: "danger" },
+        preheader: `We could not verify ${notice.expertName ?? "your expert"}.`,
+        body: `${greeting(notice.ownerName)}
+          ${paragraph(`We could not verify ${expert} at ${salon}.`)}
+          ${reasonBox(notice.reason, "danger")}
+          ${paragraph("Update their documents and submit them again.")}
+          ${button(notice.link, "Update documents")}
+          ${contactLine(notice.contactUrl)}`,
+      });
   }
 };
 
@@ -1292,40 +1212,32 @@ export const getHomeVisitTemplate = (notice: {
   disclaimer?: string | null;
   cta?: { label: string; url: string } | null;
   footnote?: string | null;
-}) => {
-  const rows = (notice.rows ?? [])
-    .map(
-      ([label, value]) => `
-    <tr>
-      <td style="padding:10px 0;color:#7f8c8d;font-size:13px;border-bottom:1px solid #eef1f3;">${escapeHtml(label)}</td>
-      <td style="padding:10px 0;text-align:right;font-size:13px;color:#2c3e50;border-bottom:1px solid #eef1f3;">${escapeHtml(value)}</td>
-    </tr>`,
-    )
-    .join("");
-  const highlight = notice.highlight
-    ? `<div style="margin:20px 0;padding:16px;border:1px solid #eef1f3;border-radius:8px;text-align:center;">
-         <div style="font-size:13px;color:#7f8c8d;">${escapeHtml(notice.highlight.label)}</div>
-         <div style="font-size:30px;font-weight:700;letter-spacing:6px;font-family:'Courier New',monospace;color:#2c3e50;">${escapeHtml(notice.highlight.value)}</div>
-         ${notice.highlight.note ? `<div style="font-size:12px;color:#7f8c8d;">${escapeHtml(notice.highlight.note)}</div>` : ""}
-       </div>`
-    : "";
-  const disclaimer = notice.disclaimer?.trim()
-    ? `<div style="margin:20px 0;padding:14px 16px;background:#f8f9fa;border-left:3px solid #2c3e50;font-size:13px;color:#2c3e50;">
-         <div style="font-weight:600;margin-bottom:6px;">The cancellation policy you accepted</div>
-         ${escapeHtml(notice.disclaimer.trim()).replace(/\r?\n/g, "<br>")}
-       </div>`
-    : "";
-  return moneyLayout(
-    escapeHtml(notice.heading),
-    `<p>Hi ${escapeHtml(notice.name)},</p>
-     ${notice.lines.map((l) => `<p>${escapeHtml(l)}</p>`).join("")}
-     ${highlight}
-     ${rows ? `<table style="width:100%;border-collapse:collapse;border-top:1px solid #eef1f3;margin:18px 0;">${rows}</table>` : ""}
-     ${disclaimer}
-     ${notice.cta ? buttonLink(notice.cta.url, notice.cta.label) : ""}
-     ${notice.footnote ? `<p style="color:#7f8c8d;font-size:12px;">${escapeHtml(notice.footnote)}</p>` : ""}`,
-  );
-};
+}) =>
+  emailLayout({
+    heading: escapeHtml(notice.heading),
+    badge: { text: "Home Service", tone: "brand" },
+    preheader: notice.lines[0] ?? notice.heading,
+    body: `${greeting(notice.name)}
+      ${notice.lines.map((l) => paragraph(escapeHtml(l))).join("")}
+      ${
+        notice.highlight
+          ? codeCard({
+              label: notice.highlight.label,
+              code: notice.highlight.value,
+              note: notice.highlight.note,
+              size: "md",
+            })
+          : ""
+      }
+      ${notice.rows?.length ? detailsTable(notice.rows.map(([label, value]) => [label, safe(value)] as DetailRow), { title: "Visit details" }) : ""}
+      ${
+        notice.disclaimer?.trim()
+          ? callout(escapeMultiline(notice.disclaimer.trim()), "neutral", "The cancellation policy you accepted")
+          : ""
+      }
+      ${notice.cta ? button(notice.cta.url, notice.cta.label) : ""}
+      ${notice.footnote ? paragraph(escapeHtml(notice.footnote), { muted: true, small: true }) : ""}`,
+  });
 
 /* ------------------------------------------------------------- referrals */
 
@@ -1343,36 +1255,37 @@ type RewardTermsText = {
   expiresOn: string;
 };
 
-const rewardTermsRows = (t: RewardTermsText, extra: [string, string][] = []) => {
-  const rows: [string, string][] = [
-    ["Discount", `${t.percent}% off`],
-    ["Up to", t.cap ?? "No limit"],
-    ...(t.minOrder ? ([["Minimum order", t.minOrder]] as [string, string][]) : []),
-    ["Use it on", t.scopeText],
-    ["Use it by", t.expiresOn],
-    ...extra,
-  ];
-  return `<table style="width:100%;border-collapse:collapse;border-top:1px solid #eef1f3;margin:18px 0;">${rows
-    .map(
-      ([label, value]) => `
-    <tr>
-      <td style="padding:10px 0;color:#7f8c8d;font-size:13px;border-bottom:1px solid #eef1f3;">${escapeHtml(label)}</td>
-      <td style="padding:10px 0;text-align:right;font-size:13px;color:#2c3e50;border-bottom:1px solid #eef1f3;">${escapeHtml(value)}</td>
-    </tr>`,
-    )
-    .join("")}</table>`;
-};
+const rewardTermsRows = (t: RewardTermsText) =>
+  detailsTable(
+    [
+      ["Discount", `${safe(t.percent)}% off`, { strong: true }],
+      ["Up to", safe(t.cap ?? "No limit")],
+      ["Minimum order", safe(t.minOrder)],
+      ["Use it on", safe(t.scopeText)],
+      ["Use it by", safe(t.expiresOn)],
+    ],
+    { title: "Reward terms" },
+  );
 
 /** To a new customer who signed up with a friend's code, once their email is verified. */
-export const getReferralWelcomeTemplate = (notice: RewardTermsText & { name: string; friendName: string | null; ctaUrl: string }) =>
-  moneyLayout(
-    `Your ${escapeHtml(notice.percent)}% welcome reward is ready`,
-    `<p>Hi ${escapeHtml(notice.name)},</p>
-     <p>${notice.friendName ? `Thanks for joining ${SITE_NAME} with ${escapeHtml(notice.friendName)}'s invite. ` : ""}You get <strong>${escapeHtml(notice.percent)}% off your first booking</strong>. It is applied for you when you book; there is no code to type.</p>
-     ${rewardTermsRows(notice)}
-     ${buttonLink(notice.ctaUrl, "Find a salon")}
-     <p style="color:#7f8c8d;font-size:12px;">One reward per booking. It works on your first booking only.</p>`,
-  );
+export const getReferralWelcomeTemplate = (
+  notice: RewardTermsText & { name: string; friendName: string | null; ctaUrl: string },
+) =>
+  emailLayout({
+    heading: `Your ${escapeHtml(notice.percent)}% welcome reward is ready`,
+    badge: { text: "Welcome reward", tone: "brand" },
+    preheader: `${notice.percent}% off your first booking - applied automatically, no code needed.`,
+    body: `${greeting(notice.name)}
+      ${paragraph(
+        `${notice.friendName ? `Thanks for joining ${SITE_NAME} with ${safe(notice.friendName)}'s invite. ` : ""}You get ${strong(
+          `${safe(notice.percent)}% off your first booking`,
+        )}. It is applied for you when you book; there is no code to type.`,
+      )}
+      ${amountCard("Your reward", `${safe(notice.percent)}% off`, { tone: "brand", note: `Use it by ${safe(notice.expiresOn)}` })}
+      ${rewardTermsRows(notice)}
+      ${button(notice.ctaUrl, "Find a salon")}
+      ${paragraph("One reward per booking. It works on your first booking only.", { muted: true, small: true })}`,
+  });
 
 /**
  * To a referrer when their friend's first booking earns them a reward, or
@@ -1382,28 +1295,72 @@ export const getReferralEarnedTemplate = (
   notice: RewardTermsText & { name: string; friendName: string; ctaUrl: string; fromTeam?: boolean },
 ) =>
   notice.fromTeam
-    ? moneyLayout(
-        `You have a ${escapeHtml(notice.percent)}% reward`,
-        `<p>Hi ${escapeHtml(notice.name)},</p>
-     <p>From the ${SITE_NAME} team: you get <strong>${escapeHtml(notice.percent)}% off</strong> one of your bookings. It is applied for you when you book.</p>
-     ${rewardTermsRows(notice)}
-     ${buttonLink(notice.ctaUrl, "See your rewards")}`,
-      )
-    : moneyLayout(
-        `You earned a ${escapeHtml(notice.percent)}% reward`,
-        `<p>Hi ${escapeHtml(notice.name)},</p>
-     <p><strong>${escapeHtml(notice.friendName)}</strong> completed their first booking on ${SITE_NAME}, so you get <strong>${escapeHtml(notice.percent)}% off</strong> one of your bookings. It is applied for you when you book.</p>
-     ${rewardTermsRows(notice)}
-     ${buttonLink(notice.ctaUrl, "See your rewards")}
-     <p style="color:#7f8c8d;font-size:12px;">Keep inviting friends: every friend's first booking earns you another reward.</p>`,
-      );
+    ? emailLayout({
+        heading: `You have a ${escapeHtml(notice.percent)}% reward`,
+        badge: { text: "Reward", tone: "brand" },
+        preheader: `A ${notice.percent}% reward from the ${SITE_NAME} team - applied automatically.`,
+        body: `${greeting(notice.name)}
+          ${paragraph(
+            `From the ${SITE_NAME} team: you get ${strong(`${safe(notice.percent)}% off`)} one of your bookings. It is applied for you when you book.`,
+          )}
+          ${amountCard("Your reward", `${safe(notice.percent)}% off`, { tone: "brand", note: `Use it by ${safe(notice.expiresOn)}` })}
+          ${rewardTermsRows(notice)}
+          ${button(notice.ctaUrl, "See your rewards")}`,
+      })
+    : emailLayout({
+        heading: `You earned a ${escapeHtml(notice.percent)}% reward`,
+        badge: { text: "Referral reward", tone: "success" },
+        preheader: `${notice.friendName} completed their first booking - you earned ${notice.percent}% off.`,
+        body: `${greeting(notice.name)}
+          ${paragraph(
+            `${strong(safe(notice.friendName))} completed their first booking on ${SITE_NAME}, so you get ${strong(
+              `${safe(notice.percent)}% off`,
+            )} one of your bookings. It is applied for you when you book.`,
+          )}
+          ${amountCard("Your reward", `${safe(notice.percent)}% off`, { tone: "success", note: `Use it by ${safe(notice.expiresOn)}` })}
+          ${rewardTermsRows(notice)}
+          ${button(notice.ctaUrl, "See your rewards")}
+          ${paragraph("Keep inviting friends: every friend's first booking earns you another reward.", { muted: true, small: true })}`,
+      });
 
 /** A few days before an unused reward runs out. */
 export const getReferralExpiringTemplate = (notice: RewardTermsText & { name: string; ctaUrl: string }) =>
-  moneyLayout(
-    `Your ${escapeHtml(notice.percent)}% reward expires on ${escapeHtml(notice.expiresOn)}`,
-    `<p>Hi ${escapeHtml(notice.name)},</p>
-     <p>You still have <strong>${escapeHtml(notice.percent)}% off</strong> waiting on ${SITE_NAME}. Book before <strong>${escapeHtml(notice.expiresOn)}</strong> and it is applied for you.</p>
-     ${rewardTermsRows(notice)}
-     ${buttonLink(notice.ctaUrl, "Book now")}`,
-  );
+  emailLayout({
+    heading: `Your ${escapeHtml(notice.percent)}% reward expires on ${escapeHtml(notice.expiresOn)}`,
+    badge: { text: "Expiring soon", tone: "warning" },
+    preheader: `Book before ${notice.expiresOn} to use your ${notice.percent}% off.`,
+    body: `${greeting(notice.name)}
+      ${paragraph(
+        `You still have ${strong(`${safe(notice.percent)}% off`)} waiting on ${SITE_NAME}. Book before ${strong(
+          safe(notice.expiresOn),
+        )} and it is applied for you.`,
+      )}
+      ${rewardTermsRows(notice)}
+      ${button(notice.ctaUrl, "Book now")}`,
+  });
+
+/* ---------------------------------------------------------------- generic */
+
+/**
+ * A plain notice in the branded layout: the default email for notifications
+ * that have no template of their own (`notify`), and small one-off notices.
+ * `paragraphs` are trusted HTML - escape what a person typed.
+ */
+export const getSimpleNoticeTemplate = (notice: {
+  name: string;
+  heading: string;
+  paragraphs: string[];
+  cta?: { label: string; url: string } | null;
+  badge?: { text: string; tone?: Tone };
+  preheader?: string;
+  footerNote?: string;
+}) =>
+  emailLayout({
+    heading: escapeHtml(notice.heading),
+    badge: notice.badge,
+    preheader: notice.preheader,
+    body: `${greeting(notice.name)}
+      ${notice.paragraphs.map((p) => paragraph(p)).join("")}
+      ${notice.cta ? button(notice.cta.url, notice.cta.label) : ""}`,
+    footerNote: notice.footerNote,
+  });

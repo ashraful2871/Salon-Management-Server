@@ -2,11 +2,13 @@ import { Request, Response } from "express";
 import { PaymentMethod, PaymentStatus, Prisma } from "@prisma/client";
 import { StatusCodes } from "http-status-codes";
 import { z } from "zod";
+import config from "../../../config";
 import ApiError from "../../Error/error";
 import catchAsync from "../../shared/catchAsync";
 import prisma from "../../shared/prisma";
 import sendResponse from "../../shared/sendResponse";
 import { audit } from "../../utils/audit";
+import { getSimpleNoticeTemplate } from "../../utils/emailTemplates";
 import { formatBDT } from "../../utils/money";
 import { notifyOwner } from "../../utils/notify";
 import {
@@ -286,7 +288,20 @@ const submit = catchAsync(async (req: Request, res: Response) => {
         email: {
           subject: title,
           html: (name) =>
-            `<p>Hi ${name},</p><p>${text}</p>${body.note ? `<p>Note from the desk: ${escapeHtml(body.note)}</p>` : ""}`,
+            getSimpleNoticeTemplate({
+              name,
+              heading: title,
+              badge: { text: word === "short" ? "Till short" : "Till over", tone: "warning" },
+              preheader: text,
+              paragraphs: [
+                escapeHtml(text),
+                ...(body.note ? [`<strong>Note from the desk:</strong> ${escapeHtml(body.note)}`] : []),
+              ],
+              cta: {
+                label: "Open the day close",
+                url: `${config.frontend_url}/dashboard/close?salonId=${body.salonId}&date=${body.date}`,
+              },
+            }),
         },
       });
     }
