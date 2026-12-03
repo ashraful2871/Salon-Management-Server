@@ -384,11 +384,13 @@ export const claimSlot = async (
       select: { id: true },
     });
 
-    throw new ApiError(
+    // SLOT_TAKEN sends the review page back to the time list.
+    throw ApiError.withCode(
       StatusCodes.CONFLICT,
       heldByAnother
         ? "Someone is booking this time right now. Please try another time."
         : "Sorry, this slot has just been booked by another customer. Please select another available slot.",
+      "SLOT_TAKEN",
     );
   }
 };
@@ -545,9 +547,10 @@ const quoteBooking = async (
   });
 
   if (!slot || slot.status !== "AVAILABLE" || slot.isBooked) {
-    throw new ApiError(
+    throw ApiError.withCode(
       StatusCodes.CONFLICT,
       "This slot is no longer available. Please select another time.",
+      "SLOT_TAKEN",
     );
   }
 
@@ -730,7 +733,31 @@ const quoteAppointment = async (
 
 export type BookingQuote = Awaited<ReturnType<typeof quoteBooking>>;
 
+/**
+ * With no reward named (`rewardId` undefined = "the best one"), a reward that
+ * another booking reserved between the quote and the claim is not this
+ * customer's problem: the booking (rolled back by the 409) is quoted again,
+ * where that reward is no longer a candidate, and goes ahead with the next
+ * best one or none; the last try asks for none. A reward named on purpose
+ * (an id) keeps its 409 `REWARD_UNAVAILABLE`, so the review page can show the
+ * new price before the customer agrees to it.
+ */
 const bookAppointment = async (
+  userId: string,
+  payload: any,
+): Promise<Awaited<ReturnType<typeof bookOnce>>> => {
+  const auto = payload?.rewardId === undefined;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await bookOnce(userId, auto && attempt === 2 ? { ...payload, rewardId: null } : payload);
+    } catch (error) {
+      const lostReward = error instanceof ApiError && error.errorCode === "REWARD_UNAVAILABLE";
+      if (!auto || !lostReward || attempt >= 2) throw error;
+    }
+  }
+};
+
+const bookOnce = async (
   userId: string,
   payload: any,
 ): Promise<Awaited<ReturnType<typeof claimSlotAndCreate>>> => {
@@ -1318,7 +1345,7 @@ const getAllAppointments = async (
 };
 
 const getMyAppointments = async (userId: string, query: any) => {
-  const { page = 1, limit = 10, status, salonId, scope } = query;
+  const { page = 1, limit = 10, status, salonId, slotId, scope } = query;
   const skip = (Number(page) - 1) * Number(limit);
 
   const whereConditions: any = {
@@ -1331,6 +1358,11 @@ const getMyAppointments = async (userId: string, query: any) => {
 
   if (salonId) {
     whereConditions.salonId = salonId;
+  }
+
+  // "Is this taken time my own booking?" - asked by the review page.
+  if (typeof slotId === "string" && slotId) {
+    whereConditions.slotId = slotId;
   }
 
   // "upcoming" is a live booking from today on, soonest first; "past" is

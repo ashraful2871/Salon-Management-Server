@@ -2,6 +2,7 @@ import { AppointmentStatus } from "@prisma/client";
 import config from "../../../config";
 import prisma from "../../shared/prisma";
 import { sendEmail } from "../../utils/emailSender";
+import { getOwnerDigestTemplate } from "../../utils/emailTemplates";
 import { addDays, dateOnly, dayStart, dhakaDay } from "../Analytics/analytics.days";
 
 /**
@@ -17,31 +18,7 @@ const WALK_IN = "@walk-in.invalid";
 
 const dhakaHour = (at = new Date()) => new Date(at.getTime() + 6 * HOUR).getUTCHours();
 
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
-
 type BranchLine = { name: string; booked: number; cancelled: number; today: number };
-
-const digestHtml = (ownerName: string, day: string, lines: BranchLine[]) => {
-  const rows = lines
-    .map(
-      (l) =>
-        `<tr><td style="padding:6px 8px;border-bottom:1px solid #eee">${esc(l.name)}</td>` +
-        `<td style="padding:6px 8px;border-bottom:1px solid #eee;text-align:right">${l.booked}</td>` +
-        `<td style="padding:6px 8px;border-bottom:1px solid #eee;text-align:right">${l.cancelled}</td>` +
-        `<td style="padding:6px 8px;border-bottom:1px solid #eee;text-align:right">${l.today}</td></tr>`,
-    )
-    .join("");
-  return `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;color:#222">
-  <p>Hi ${esc(ownerName)},</p>
-  <p>Online bookings made on ${day}, per branch:</p>
-  <table style="border-collapse:collapse;width:100%;font-size:14px">
-    <tr style="text-align:left;color:#666"><th style="padding:6px 8px">Branch</th><th style="padding:6px 8px;text-align:right">New</th><th style="padding:6px 8px;text-align:right">Cancelled</th><th style="padding:6px 8px;text-align:right">On today</th></tr>
-    ${rows}
-  </table>
-  <p><a href="${config.frontend_url}/dashboard/calendar" style="display:inline-block;padding:10px 18px;border-radius:999px;background:#222;color:#fff;text-decoration:none">Open today's calendar</a></p>
-  <p style="font-size:12px;color:#777">You get this because booking emails are set to a daily digest. Change it in Settings → Notifications.</p>
-</div>`;
-};
 
 /**
  * Job `owner.digest`, hourly: from 08:00 Dhaka, once per day, yesterday's
@@ -104,7 +81,12 @@ export const runOwnerDigest = async (now = new Date()) => {
     const result = await sendEmail(
       owner.email,
       `${total} new booking${total === 1 ? "" : "s"} yesterday`,
-      digestHtml(owner.name || "there", yesterday, lines),
+      getOwnerDigestTemplate({
+        ownerName: owner.name || "there",
+        day: yesterday,
+        lines,
+        calendarUrl: `${config.frontend_url}/dashboard/calendar`,
+      }),
     );
     if (result.ok) sent += 1;
   }

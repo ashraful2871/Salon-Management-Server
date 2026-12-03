@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import config from "../../config";
 import prisma from "../shared/prisma";
 import { sendEmail } from "./emailSender";
+import { escapeHtml, getSimpleNoticeTemplate } from "./emailTemplates";
 
 import { SITE_NAME } from "./brand";
 /**
@@ -147,19 +148,17 @@ export const effectivePrefs = (
   };
 };
 
-const escapeHtml = (s: string) =>
-  s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
-
 /** For events with no template of their own: title, body and an Open link. */
 const plainEmail = (name: string, payload: NotifyPayload) => {
   const link = payload.link ? `${config.frontend_url}${payload.link}` : `${config.frontend_url}/dashboard`;
-  return `<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;color:#222">
-  <p>Hi ${escapeHtml(name)},</p>
-  <h2 style="font-size:18px;margin:16px 0 8px">${escapeHtml(payload.title)}</h2>
-  <p style="line-height:1.5">${escapeHtml(payload.body)}</p>
-  <p><a href="${escapeHtml(link)}" style="display:inline-block;padding:10px 18px;border-radius:999px;background:#222;color:#fff;text-decoration:none">Open ${SITE_NAME}</a></p>
-  <p style="font-size:12px;color:#777">You can change which emails you get in Settings → Notifications.</p>
-</div>`;
+  return getSimpleNoticeTemplate({
+    name,
+    heading: payload.title,
+    paragraphs: [escapeHtml(payload.body).replace(/\r?\n/g, "<br>")],
+    cta: { label: `Open ${SITE_NAME}`, url: link },
+    preheader: payload.body,
+    footerNote: "You can change which emails you get in Settings &rarr; Notifications.",
+  });
 };
 
 const isUniqueViolation = (err: unknown) =>

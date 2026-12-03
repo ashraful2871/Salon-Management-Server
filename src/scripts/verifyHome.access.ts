@@ -170,8 +170,10 @@ export const MATRIX: Route[] = [
   // Public reads
   { home: "GET /catalog", url: (f) => `${H}/catalog?audience=LADIES&lat=${f.lat}&lng=${f.lng}`, grid: PUBLIC },
   { home: "GET /experts", url: (f) => `${H}/experts?audience=LADIES&lat=${f.lat}&lng=${f.lng}`, grid: PUBLIC },
+  { home: "GET /search", url: (f) => `${H}/search?audience=LADIES&lat=${f.lat}&lng=${f.lng}&q=facial`, grid: PUBLIC },
   { home: "GET /experts/:id", url: (f) => `${H}/experts/${f.expert}`, grid: PUBLIC },
   { home: "GET /experts/:id/reviews", url: (f) => `${H}/experts/${f.expert}/reviews`, grid: PUBLIC },
+  { home: "GET /salons/:salonId/menu", url: (f) => `${H}/salons/${f.salon}/menu?audience=LADIES`, grid: PUBLIC },
   { home: "GET /availability", url: (f) => `${H}/availability?expertId=${f.expert}&offeringIds=${f.offering}&date=${addDays(dhakaDay(), 1)}`, grid: PUBLIC },
   { home: "GET /availability/days", url: (f) => `${H}/availability/days?expertId=${f.expert}&offeringIds=${f.offering}`, grid: PUBLIC },
 
@@ -281,6 +283,14 @@ export const MATRIX: Route[] = [
     home: "GET /owner/bookings",
     url: (f) => `${O}/bookings?${salonQ(f.salon)}`,
     grid: { ...BRANCH("ok"), otherOwner: "empty", expert: "empty", otherExpert: "empty", xExpert: "empty", staff: "empty" },
+  },
+  {
+    // Only for an unassigned visit, so the fixture (assigned) answers the service's own 409 once through.
+    home: "POST /owner/bookings/:id/assign",
+    url: (_f, id) => `${O}/bookings/${id}/assign`,
+    body: (f) => ({ expertId: f.otherExpert }),
+    grid: BRANCH("through"),
+    fresh: "booking",
   },
   { home: "GET /owner/bookings/:id/eligible-experts", url: (_f, id) => `${O}/bookings/${id}/eligible-experts`, grid: BRANCH("ok"), fresh: "booking" },
   {
@@ -588,6 +598,8 @@ const seed = async (tag: string) => {
         policySnapshot: snapshot,
         disclaimerText: "verify",
         confirmedAt: new Date(),
+        // Since 2026-11-05 an expert sees a job only once it is assigned (`myJobWhere`).
+        expertAssignedAt: new Date(),
         items: { create: { offeringId: offering.id, nameSnapshot: "Facial", priceMinor: 130000, durationMin: 60 } },
       },
       select: { id: true },
